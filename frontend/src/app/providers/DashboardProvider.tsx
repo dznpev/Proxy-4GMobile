@@ -9,11 +9,12 @@ import {
   type ReactNode,
 } from 'react';
 import { useLocation } from 'react-router-dom';
-import { dashboardApi } from '../../api/client';
+import { dashboardApi, ApiError } from '../../api/client';
 import type {
   ActionResponse,
   HistoryItem,
   LogItem,
+  RotateResponse,
   RotationInfo,
   Settings,
   StatusResponse,
@@ -59,6 +60,8 @@ interface DashboardContextValue {
   clearingLogs: boolean;
   resettingUsage: boolean;
   autoPending: boolean;
+  token: string | null;
+  tokenAvailable: boolean;
   refreshAll: (options?: { spinner?: boolean }) => Promise<void>;
   startRotation: () => Promise<void>;
   checkConnection: () => Promise<void>;
@@ -70,6 +73,8 @@ interface DashboardContextValue {
   resetUsage: () => Promise<void>;
   toggleAutoRotate: (next: boolean) => Promise<void>;
   saveSettings: (patch: Partial<Settings>) => Promise<ActionResponse>;
+  refreshToken: () => Promise<boolean>;
+  regenerateToken: () => Promise<boolean>;
 }
 
 const DashboardContext = createContext<DashboardContextValue | null>(null);
@@ -103,6 +108,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [clearingLogs, setClearingLogs] = useState(false);
   const [resettingUsage, setResettingUsage] = useState(false);
   const [autoPending, setAutoPending] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  const [tokenAvailable, setTokenAvailable] = useState(false);
 
   const clockOffsetRef = useRef(0);
   const statusRef = useRef<StatusResponse | null>(null);
@@ -121,6 +128,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const rotationWasRunningRef = useRef(false);
   const rotatePendingRef = useRef(false);
   const autoPendingRef = useRef(false);
+  const tokenRef = useRef<string | null>(null);
   const demoToastShownRef = useRef(false);
   const initialisedRef = useRef(false);
   const logsLoadedRef = useRef(false);
@@ -402,6 +410,69 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     [loadHistory, loadLogs, loadSettings, loadStatus, showToast, t],
   );
 
+  const refreshToken = useCallback(async (): Promise<boolean> => {
+    try {
+      const payload = await dashboardApi.token();
+      tokenRef.current = payload.token;
+      setToken(payload.token);
+      setTokenAvailable(true);
+      return true;
+    } catch {
+      tokenRef.current = null;
+      setToken(null);
+      setTokenAvailable(false);
+      return false;
+    }
+  }, []);
+
+  const regenerateToken = useCallback(async (): Promise<boolean> => {
+    try {
+      await dashboardApi.regenerateToken();
+      const ok = await refreshToken();
+      if (!ok) {
+        showToast(
+          'error',
+          t('toasts.tokenRegenerateFailed.title'),
+          t('errors.tokenUnavailable'),
+        );
+        return false;
+      }
+      showToast(
+        'success',
+        t('toasts.tokenRegenerated.title'),
+        t('toasts.tokenRegenerated.message'),
+      );
+      return true;
+    } catch (error) {
+      showToast(
+        'error',
+        t('toasts.tokenRegenerateFailed.title'),
+        errorMessage(error, t('errors.generic'), t),
+      );
+      return false;
+    }
+  }, [refreshToken, showToast, t]);
+
+  const rotateWithToken = useCallback(async (): Promise<RotateResponse> => {
+    let active = tokenRef.current;
+    if (!active) {
+      active = (await refreshToken()) ? tokenRef.current : null;
+    }
+    if (!active) {
+      throw new ApiError('', 403, 'token_unavailable', 'errors.tokenUnavailable');
+    }
+    try {
+      return await dashboardApi.rotate(active);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        if ((await refreshToken()) && tokenRef.current) {
+          return await dashboardApi.rotate(tokenRef.current);
+        }
+      }
+      throw error;
+    }
+  }, [refreshToken]);
+
   const startRotation = useCallback(async () => {
     if (rotatePendingRef.current) return;
     if (!statusRef.current?.device?.connected) {
@@ -416,7 +487,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     rotatePendingRef.current = true;
     setRotatePending(true);
     try {
-      const response = await dashboardApi.rotate();
+      const response = await rotateWithToken();
       if (response?.rotation) {
         setStatus((current) =>
           current ? { ...current, rotation: response.rotation } : current,
@@ -435,7 +506,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       rotatePendingRef.current = false;
       setRotatePending(false);
     }
-  }, [loadLogs, loadStatus, showToast, t]);
+  }, [loadLogs, loadStatus, rotateWithToken, showToast, t]);
 
   const checkConnection = useCallback(async () => {
     setChecking(true);
@@ -703,7 +774,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     initialisedRef.current = true;
     void loadStatus();
     void loadLogs({ reset: true });
-  }, [loadLogs, loadStatus]);
+    void refreshToken();
+  }, [loadLogs, loadStatus, refreshToken]);
 
   useEffect(() => {
     const previous = previousRouteRef.current;
@@ -788,6 +860,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       clearingLogs,
       resettingUsage,
       autoPending,
+      token,
+      tokenAvailable,
       refreshAll,
       startRotation,
       checkConnection,
@@ -799,6 +873,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       resetUsage,
       toggleAutoRotate,
       saveSettings,
+      refreshToken,
+      regenerateToken,
     }),
     [
       autoPending,
@@ -831,6 +907,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       togglingCharging,
       checkConnection,
       refreshAll,
+      refreshToken,
+      regenerateToken,
+      token,
+      tokenAvailable,
     ],
   );
 

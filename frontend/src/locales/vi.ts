@@ -666,6 +666,14 @@ const vi: typeof en = {
       title: 'Không xoay được IP',
       message: 'Vui lòng thử lại.',
     },
+    tokenRegenerated: {
+      title: 'Đã tạo lại token xoay IP',
+      message: 'Các liên kết xoay IP cũ không còn hiệu lực.',
+    },
+    tokenRegenerateFailed: {
+      title: 'Không tạo lại được token',
+      message: 'Vui lòng thử lại.',
+    },
     connectionChecked: {
       title: 'Đã kiểm tra kết nối',
       message: '{ip} · {latency}',
@@ -786,6 +794,8 @@ const vi: typeof en = {
     invalidJson: 'Máy chủ trả về dữ liệu không hợp lệ.',
     timeout: 'Máy chủ phản hồi quá lâu. Vui lòng thử lại.',
     network: 'Không kết nối được dịch vụ điều khiển. Kiểm tra cửa sổ terminal.',
+    tokenUnavailable:
+      'Không lấy được token xoay IP. Hãy mở bảng điều khiển trên chính máy này.',
     interval: 'Nhập số phút từ {min} đến {max}.',
     dataLimit: 'Nhập số GB từ 0 đến 1000 (0 = không giới hạn).',
   },

@@ -668,6 +668,14 @@ const en = {
       title: 'Could not rotate the IP',
       message: 'Please try again.',
     },
+    tokenRegenerated: {
+      title: 'Rotate token regenerated',
+      message: 'Old rotate links no longer work.',
+    },
+    tokenRegenerateFailed: {
+      title: 'Could not regenerate the token',
+      message: 'Please try again.',
+    },
     connectionChecked: {
       title: 'Connection checked',
       message: '{ip} · {latency}',
@@ -788,6 +796,8 @@ const en = {
     invalidJson: 'The server returned invalid data.',
     timeout: 'The server took too long to respond. Please try again.',
     network: 'Cannot reach the control service. Check the terminal window.',
+    tokenUnavailable:
+      'The rotate token is unavailable. Open the dashboard on this machine to fetch it.',
     interval: 'Enter a number of minutes from {min} to {max}.',
     dataLimit: 'Enter a GB value from 0 to 1000 (0 = unlimited).',
   },
