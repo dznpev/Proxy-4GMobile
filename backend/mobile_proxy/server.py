@@ -524,7 +524,9 @@ class _DashboardHandler(BaseHTTPRequestHandler):
 
     def _handle_rotate_get(self, query: dict[str, list[str]]) -> None:
         """Token-gated rotation. Text by default, JSON on demand, 202 when not waiting."""
-        want_json = (query.get("format", [""])[0] or "").lower() == "json"
+        # One source of truth for the format: the request path, through the same
+        # helper the error shaper uses. ``query`` only carries the flags below.
+        want_json = self._rotate_wants_json()
 
         state = self._token_state()
         if state == "missing":
@@ -590,9 +592,10 @@ class _DashboardHandler(BaseHTTPRequestHandler):
 
         if final.get("status") == "failed":
             self.close_connection = True
-            detail = final.get("message") or get_message(
-                "rotation.failed", self._lang()
-            )
+            # ``message`` already carries the reason, so it goes in as the detail
+            # verbatim. The fallback must not repeat the prefix or the line reads
+            # "rotation failed: IP rotation failed." twice over.
+            detail = final.get("message") or get_message("common.unknown", self._lang())
             if want_json:
                 self._json_error(502, "upstream_error", f"rotation failed: {detail}")
             else:

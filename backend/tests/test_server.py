@@ -14,6 +14,7 @@ from contextlib import redirect_stderr
 from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -574,9 +575,14 @@ class DashboardServerTests(unittest.TestCase):
         status, headers, body = self.request(f"/api/rotate?token={token}")
         self.assertEqual(status, 200)
         self.assertIn("text/plain", headers["Content-Type"])
-        self.assertIn("X-Ip-Changed", headers)
-        self.assertEqual(body.decode("utf-8").strip().count("\n"), 0)
-        self.assertTrue(body.decode("utf-8").strip())
+        decoded = body.decode("utf-8")
+        # Exactly one trailing newline and no other: ``curl`` output is the IP.
+        self.assertTrue(decoded.endswith("\n"), decoded)
+        self.assertEqual(decoded.count("\n"), 1, decoded)
+        self.assertEqual(decoded, decoded.strip() + "\n")
+        # The demo backend always lands on a different IP than the one it held
+        # before the rotation, so the header must say so - not merely exist.
+        self.assertEqual(headers["X-Ip-Changed"], "true")
 
     def test_rotate_get_wait_zero_returns_202(self) -> None:
         self.settle_rotation()
@@ -594,8 +600,8 @@ class DashboardServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(payload["ok"])
         self.assertTrue(payload["ip"])
-        self.assertIn("changed", payload)
-        self.assertIn("X-Ip-Changed", headers)
+        self.assertIs(payload["changed"], True)
+        self.assertEqual(headers["X-Ip-Changed"], "true")
         self.assertEqual(payload["rotation"]["status"], "success")
 
     def test_rotate_requires_token(self) -> None:
@@ -651,6 +657,124 @@ class DashboardServerTests(unittest.TestCase):
             self.assertEqual(status, 409)
             self.assertIn(b"error:", body)
             self.assertNotIn("X-Ip-Changed", headers)
+        finally:
+            server.stop()
+            service.stop()
+
+    def test_rotate_failure_returns_502_text_without_header(self) -> None:
+        """A rotation the backend reports as failed must not look like a success.
+
+        The checker is the seam the service already exposes for injection, so
+        forcing a failure needs no mocking of ``_run_rotation``: every verify
+        attempt raises and the second one escalates to a failed rotation.
+        """
+        from backend.mobile_proxy.network import NetworkError
+
+        class FailingChecker:
+            def check(self, proxy_port: int):
+                raise NetworkError("verify failed")
+
+        service = MobileProxyService(
+            AppConfig(
+                proxy_port=0,
+                control_port=0,
+                data_dir=Path(self.temporary.name),
+                demo=True,
+            ),
+            demo=True,
+            checker=FailingChecker(),
+            echo_logs=False,
+            time_scale=0.01,
+        )
+        server = DashboardServer(service, self.config)
+        service.start()
+        server.start()
+        try:
+            status, headers, body = self.request(
+                f"/api/rotate?token={service.api_token}", port=server.port
+            )
+            self.assertEqual(status, 502)
+            # Pinned exactly: a doubled prefix would read
+            # "error: rotation failed: rotation failed: verify failed".
+            self.assertEqual(body, b"error: rotation failed: verify failed\n")
+            self.assertNotIn("X-Ip-Changed", headers)
+        finally:
+            server.stop()
+            service.stop()
+
+    def test_rotate_timeout_returns_504_text_without_header(self) -> None:
+        """A rotation still running at the wait deadline must answer 504."""
+        service = MobileProxyService(
+            AppConfig(
+                proxy_port=0,
+                control_port=0,
+                data_dir=Path(self.temporary.name),
+                demo=True,
+            ),
+            demo=True,
+            echo_logs=False,
+            time_scale=0.05,
+        )
+        server = DashboardServer(service, self.config)
+        service.start()
+        server.start()
+        try:
+            # A real rotation takes ~0.3 s at this scale, so a 10 ms wait is
+            # guaranteed to expire while the thread is still alive.
+            with patch("backend.mobile_proxy.server.ROTATE_WAIT_TIMEOUT", 0.01):
+                status, headers, body = self.request(
+                    f"/api/rotate?token={service.api_token}", port=server.port
+                )
+            self.assertEqual(status, 504)
+            self.assertIn("error: rotation timed out", body.decode("utf-8"))
+            self.assertNotIn("X-Ip-Changed", headers)
+        finally:
+            server.stop()
+            service.stop()
+
+    def test_rotate_unchanged_ip_reports_false(self) -> None:
+        """A rotation that lands on the same IP must say ``false``, not just exist."""
+        from backend.mobile_proxy.network import NetworkInfo
+
+        class StaticChecker:
+            def check(self, proxy_port: int) -> NetworkInfo:
+                return NetworkInfo(
+                    ip="203.0.113.7",
+                    isp="Test ISP",
+                    city="Test City",
+                    region="Test Region",
+                    country="Testland",
+                    latency_ms=10,
+                    checked_at=time.time(),
+                )
+
+        service = MobileProxyService(
+            AppConfig(
+                proxy_port=0,
+                control_port=0,
+                data_dir=Path(self.temporary.name),
+                demo=True,
+            ),
+            demo=True,
+            checker=StaticChecker(),
+            echo_logs=False,
+            time_scale=0.01,
+        )
+        server = DashboardServer(service, self.config)
+        service.start()
+        server.start()
+        try:
+            # Startup already recorded 203.0.113.7 as the current IP, so the
+            # rotation verifies the same address and reports no change.
+            status, headers, body = self.request(
+                f"/api/rotate?token={service.api_token}&format=json",
+                port=server.port,
+            )
+            payload = json.loads(body)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["X-Ip-Changed"], "false")
+            self.assertIs(payload["changed"], False)
+            self.assertEqual(payload["ip"], "203.0.113.7")
         finally:
             server.stop()
             service.stop()
