@@ -145,6 +145,27 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 self._json(200, self.service.history_payload())
             elif path == "/api/settings":
                 self._json(200, self.service.settings_payload())
+            elif path == "/api/rotate":
+                self._handle_rotate_get(parse_qs(parsed.query))
+            elif path == "/api/token":
+                if not _is_loopback(self):
+                    self._json_error(
+                        403, "forbidden", get_message("api.loopback_only", self._lang())
+                    )
+                else:
+                    token = self.service.api_token
+                    base = self.config.dashboard_url
+                    self._json(
+                        200,
+                        {
+                            "ok": True,
+                            "token": token,
+                            "rotate_url": f"{base}/api/rotate",
+                            "rotate_url_with_token": (
+                                f"{base}/api/rotate?token={token}"
+                            ),
+                        },
+                    )
             elif path == "/api/health":
                 self._json(
                     200,
@@ -156,7 +177,9 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                     },
                 )
             elif path.startswith("/api/"):
-                self._json_error(404, "not_found", "Không tìm thấy API.")
+                self._json_error(
+                    404, "not_found", get_message("api.not_found", self._lang())
+                )
             else:
                 self._not_found()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
@@ -164,6 +187,14 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             # letting handle() read the next request line from a poisoned stream.
             self.close_connection = True
             return
+        except _BadRequest as exc:
+            self._json_error(exc.status, "invalid_request", str(exc))
+        except (BusyError, NotConnectedError) as exc:
+            self._api_error(exc.http_status, exc.code, str(exc))
+        except ServiceError as exc:
+            self._api_error(exc.http_status, exc.code, str(exc))
+        except ValueError as exc:
+            self._json_error(422, "validation_error", str(exc))
         except Exception as exc:  # pragma: no cover - defensive
             self._handle_unexpected(exc)
 
@@ -172,8 +203,18 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             path = unquote(urlparse(self.path).path)
             body = self._read_json_body()
             if path == "/api/rotate":
-                rotation = self.service.rotate(trigger="manual")
-                self._json(202, {"ok": True, "rotation": rotation})
+                # Rotation is a GET so a browser address bar and curl both work
+                # on the same URL. Answer 405 instead of silently rotating. The
+                # body was already consumed by _read_json_body above, so there
+                # is nothing left to drain before answering.
+                self._method_not_allowed("GET")
+            elif path == "/api/token/regenerate":
+                if not _is_loopback(self):
+                    self._json_error(
+                        403, "forbidden", get_message("api.loopback_only", self._lang())
+                    )
+                else:
+                    self._json(200, {"ok": True, **self.service.regenerate_api_token()})
             elif path == "/api/check":
                 status = self.service.refresh_network()
                 self._json(200, {"ok": True, "status": status})
@@ -200,8 +241,9 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 payload = self.service.restart_proxy()
                 self._json(202, {"ok": True, **payload})
             elif path.startswith("/api/"):
-                lang = getattr(self.service, "language", "en")
-                self._json_error(404, "not_found", get_message("api.not_found", lang))
+                self._json_error(
+                    404, "not_found", get_message("api.not_found", self._lang())
+                )
             else:
                 self._not_found()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
@@ -228,8 +270,9 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 self.do_POST()
             elif path.startswith("/api/"):
                 self._discard_request_body()
-                lang = getattr(self.service, "language", "en")
-                self._json_error(404, "not_found", get_message("api.not_found", lang))
+                self._json_error(
+                    404, "not_found", get_message("api.not_found", self._lang())
+                )
             else:
                 self._discard_request_body()
                 self._not_found()
@@ -366,7 +409,13 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             return
         self.rfile.read(length)
 
-    def _json(self, status: int, payload: dict[str, Any]) -> None:
+    def _json(
+        self,
+        status: int,
+        payload: dict[str, Any],
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         body = json.dumps(
             payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")
         ).encode("utf-8")
@@ -375,12 +424,21 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             "application/json; charset=utf-8",
             body,
             cache="no-store",
+            extra_headers=extra_headers,
         )
 
-    def _json_error(self, status: int, code: str, message: str) -> None:
+    def _json_error(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         self._json(
             status,
             {"ok": False, "error": {"code": code, "message": message}},
+            extra_headers=extra_headers,
         )
 
     def _plain(
@@ -421,6 +479,138 @@ class _DashboardHandler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    # -- Route helpers --------------------------------------------------
+    def _is_rotate_request(self) -> bool:
+        """True when the request path is the rotate API route."""
+        return unquote(urlparse(self.path).path) == "/api/rotate"
+
+    def _rotate_wants_json(self) -> bool:
+        """True when the rotate URL asked for ``format=json``."""
+        if not self._is_rotate_request():
+            return False
+        query = parse_qs(urlparse(self.path).query)
+        return (query.get("format", [""])[0] or "").lower() == "json"
+
+    def _api_error(self, status: int, code: str, message: str) -> None:
+        """Report a service error in the shape the caller asked for.
+
+        The rotate route answers plain text unless ``format=json``, so an error
+        raised inside it must not suddenly become a JSON envelope - a shell
+        script reading the IP would otherwise have to parse two formats. Its
+        socket timeout was also raised for the long rotation wait, so the
+        connection is closed rather than parked with a stale timeout.
+        """
+        if self._is_rotate_request():
+            self.close_connection = True
+            if not self._rotate_wants_json():
+                self._plain(status, f"error: {message}")
+                return
+        self._json_error(status, code, message)
+
+    def _method_not_allowed(self, allow: str) -> None:
+        """Answer 405 and advertise the method this route actually accepts."""
+        self._json(
+            405,
+            {
+                "ok": False,
+                "error": {
+                    "code": "method_not_allowed",
+                    "message": get_message("api.method_not_allowed", self._lang()),
+                },
+            },
+            extra_headers={"Allow": allow},
+        )
+
+    def _handle_rotate_get(self, query: dict[str, list[str]]) -> None:
+        """Token-gated rotation. Text by default, JSON on demand, 202 when not waiting."""
+        want_json = (query.get("format", [""])[0] or "").lower() == "json"
+
+        state = self._token_state()
+        if state == "missing":
+            self.close_connection = True
+            if want_json:
+                self._json_error(
+                    401,
+                    "token_required",
+                    get_message("api.token_required", self._lang()),
+                    extra_headers={"WWW-Authenticate": "Bearer"},
+                )
+            else:
+                self._plain(
+                    401,
+                    "error: token required",
+                    extra_headers={"WWW-Authenticate": "Bearer"},
+                )
+            return
+        if state == "invalid":
+            self.close_connection = True
+            if want_json:
+                self._json_error(
+                    401,
+                    "invalid_token",
+                    get_message("api.invalid_token", self._lang()),
+                    extra_headers={"WWW-Authenticate": "Bearer"},
+                )
+            else:
+                self._plain(
+                    401,
+                    "error: invalid token",
+                    extra_headers={"WWW-Authenticate": "Bearer"},
+                )
+            return
+
+        wait = query.get("wait", ["1"])[0] != "0"
+
+        # This route blocks up to ROTATE_WAIT_TIMEOUT, so the socket has to
+        # outlive the handler-wide idle timeout or the client drops first and
+        # never sees the answer.
+        self.connection.settimeout(ROTATE_SOCKET_TIMEOUT)
+
+        rotation = self.service.rotate(trigger="api")
+
+        if not wait:
+            self.close_connection = True
+            self._json(202, {"ok": True, "rotation": rotation})
+            return
+
+        if not self.service.wait_for_rotation(ROTATE_WAIT_TIMEOUT):
+            self.close_connection = True
+            if want_json:
+                self._json_error(
+                    504,
+                    "rotate_timeout",
+                    get_message("api.rotate_timeout", self._lang()),
+                )
+            else:
+                self._plain(504, "error: rotation timed out")
+            return
+
+        final = dict(self.service.rotation)
+
+        if final.get("status") == "failed":
+            self.close_connection = True
+            detail = final.get("message") or get_message(
+                "rotation.failed", self._lang()
+            )
+            if want_json:
+                self._json_error(502, "upstream_error", f"rotation failed: {detail}")
+            else:
+                self._plain(502, f"error: rotation failed: {detail}")
+            return
+
+        ip = final.get("new_ip") or self.service.network.get("ip") or ""
+        changed = bool(final.get("changed"))
+        headers = {"X-Ip-Changed": "true" if changed else "false"}
+        self.close_connection = True
+        if want_json:
+            self._json(
+                200,
+                {"ok": True, "ip": ip, "changed": changed, "rotation": final},
+                extra_headers=headers,
+            )
+        else:
+            self._plain(200, ip, extra_headers=headers)
 
     def _not_found(self) -> None:
         body = (

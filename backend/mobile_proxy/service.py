@@ -907,7 +907,11 @@ class MobileProxyService:
             name="ip-rotation",
             daemon=True,
         )
-        self._rotation_thread = thread
+        # Register the thread under the lock before starting it: wait_for_rotation
+        # reads this field under the same lock and would otherwise see None right
+        # after rotate() returned and wrongly report a timeout.
+        with self._state_lock:
+            self._rotation_thread = thread
         try:
             thread.start()
         except Exception as exc:
