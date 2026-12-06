@@ -27,6 +27,7 @@ const vi: typeof en = {
     device: 'Thiết bị',
     history: 'Lịch sử IP',
     logs: 'Nhật ký',
+    'api-docs': 'API',
     settings: 'Cài đặt',
   },
 
@@ -50,6 +51,11 @@ const vi: typeof en = {
       title: 'Nhật ký',
       eyebrow: 'Chẩn đoán',
       documentTitle: 'Nhật ký',
+    },
+    'api-docs': {
+      title: 'API',
+      eyebrow: 'Tích hợp',
+      documentTitle: 'API',
     },
     settings: {
       title: 'Cài đặt',
@@ -316,6 +322,7 @@ const vi: typeof en = {
     triggers: {
       manual: 'Thủ công',
       auto: 'Tự động',
+      api: 'Qua API',
       legacy: 'Qua API',
       other: 'Khác',
     },
@@ -591,6 +598,96 @@ const vi: typeof en = {
     languageEnglish: 'English',
     languageVietnamese: 'Tiếng Việt',
     languageSaved: 'Đã cập nhật ngôn ngữ.',
+  },
+
+  apiDocs: {
+    page: {
+      eyebrow: 'Tích hợp',
+      title: 'API',
+      lead: 'Điều khiển máy chủ proxy từ script và công cụ khác qua HTTP API nội bộ.',
+      urlWarning:
+        'Thay {origin} bằng địa chỉ dashboard này. API chỉ lắng nghe trên loopback.',
+    },
+    token: {
+      title: 'Token xoay IP',
+      description:
+        'Gửi token qua ?token=, header Authorization: Bearer, hoặc X-Api-Token.',
+      show: 'Hiện token',
+      hide: 'Ẩn token',
+      copy: 'Sao chép token',
+      copied: 'Đã sao chép token',
+      regenerate: 'Tạo token mới',
+      regenerateConfirmTitle: 'Tạo token xoay mới?',
+      regenerateConfirmBody:
+        'Mọi script và đường dẫn xoay dùng token hiện tại sẽ ngừng hoạt động ngay.',
+      unavailable: 'Không tải được token xoay.',
+      savedAt: 'Đã lưu token mới lúc {time}',
+    },
+    endpoints: {
+      title: 'Danh sách endpoint',
+      description:
+        'Mọi endpoint trả JSON, riêng phản hồi xoay mặc định là văn bản thuần. Dấu ✓ đánh dấu endpoint cần token.',
+      colMethod: 'Phương thức',
+      colPath: 'Đường dẫn',
+      colDescription: 'Mô tả',
+      colToken: 'Token',
+    },
+    groups: {
+      groupSession: 'Phiên làm việc',
+      groupRotation: 'Xoay IP',
+      groupDevice: 'Thiết bị',
+      groupSettings: 'Cài đặt',
+      groupMaintenance: 'Bảo trì',
+    },
+    epStatus: 'Toàn bộ trạng thái dashboard.',
+    epHealth: 'Kiểm tra hoạt động và phiên bản.',
+    epRotate: 'Xoay IP và chờ địa chỉ mới.',
+    epHistory: 'Lịch sử xoay và thống kê.',
+    epReconnect: 'Kết nối lại thiết bị Android.',
+    epBattery: 'Tạm dừng hoặc tiếp tục sạc pin.',
+    epProxyRestart: 'Khởi động lại daemon proxy.',
+    epSettingsGet: 'Cài đặt hiện tại và các tùy chọn hợp lệ.',
+    epSettingsPatch: 'Cập nhật một hoặc nhiều cài đặt.',
+    epUsageReset: 'Đặt lại bộ đếm dữ liệu hôm nay.',
+    epHistoryClear: 'Xoá lịch sử xoay.',
+    epLogsClear: 'Xoá nhật ký hoạt động.',
+    epLogs: 'Nhật ký hoạt động, phân trang bằng after và limit.',
+    errors: {
+      errorsTitle: 'Mã lỗi',
+      errorsDescription:
+        'Lỗi xoay trả văn bản thuần mặc định, và JSON khi đặt format=json.',
+      errTokenRequired: 'Chưa gửi token.',
+      errInvalidToken: 'Token không khớp.',
+      errForbidden: 'Endpoint này chỉ chấp nhận loopback.',
+      errBusy: 'Đang có một lượt xoay chạy.',
+      errNotConnected: 'Thiết bị chưa kết nối.',
+      errUpstream: 'Lượt xoay thất bại từ phía thiết bị; nội dung mang lý do.',
+      errTimeout: 'Lượt xoay không hoàn tất kịp.',
+      errMethod: 'Sai phương thức; header Allow ghi phương thức hợp lệ.',
+    },
+    examples: {
+      examplesTitle: 'Ví dụ',
+      exampleText: 'Token trong chuỗi truy vấn',
+      exampleHeader: 'Token trong header',
+      exampleJson: 'Phản hồi JSON',
+      exampleAsync: 'Bắt đầu không cần chờ',
+      exampleDocs:
+        'Lấy token bằng GET {path} từ chính máy này, hoặc sao chép ở trên.',
+    },
+    security: {
+      securityTitle: 'Bảo mật',
+      securityToken:
+        'Xoay IP cần token; các endpoint còn lại vẫn mở trên loopback.',
+      securityLoopback: 'Endpoint token chỉ phản hồi yêu cầu từ loopback.',
+      securityLogs: 'Yêu cầu xoay được ghi nhật ký với nguồn API.',
+    },
+    cardTitle: 'API xoay IP',
+    cardNoteToken: 'Script xoay IP chỉ bằng một yêu cầu GET.',
+    cardNoteText: 'Dạng văn bản thuần trả về địa chỉ IP mới.',
+    cardNoteJson: 'Thêm format=json để nhận phản hồi có cấu trúc.',
+    cardLink: 'Mở tài liệu API',
+    cardLocalOnly: 'Mở dashboard trên máy chạy proxy để xem token.',
+    cardDisabled: 'Token xoay không khả dụng.',
   },
 
   banners: {

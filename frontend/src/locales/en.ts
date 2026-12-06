@@ -29,6 +29,7 @@ const en = {
     device: 'Device',
     history: 'IP History',
     logs: 'Logs',
+    'api-docs': 'API',
     settings: 'Settings',
   },
 
@@ -52,6 +53,11 @@ const en = {
       title: 'Logs',
       eyebrow: 'Diagnostics',
       documentTitle: 'Logs',
+    },
+    'api-docs': {
+      title: 'API',
+      eyebrow: 'Integration',
+      documentTitle: 'API',
     },
     settings: {
       title: 'Settings',
@@ -318,6 +324,7 @@ const en = {
     triggers: {
       manual: 'Manual',
       auto: 'Automatic',
+      api: 'Via API',
       legacy: 'Via API',
       other: 'Other',
     },
@@ -593,6 +600,94 @@ const en = {
     languageEnglish: 'English',
     languageVietnamese: 'Tiếng Việt',
     languageSaved: 'Language updated.',
+  },
+
+  apiDocs: {
+    page: {
+      eyebrow: 'Integration',
+      title: 'API',
+      lead: 'Control the proxy from scripts and other tools over the local HTTP API.',
+      urlWarning:
+        'Replace {origin} with this dashboard’s address. The API only listens on loopback.',
+    },
+    token: {
+      title: 'Rotate token',
+      description:
+        'Send this token as ?token=, an Authorization: Bearer header, or X-Api-Token.',
+      show: 'Show token',
+      hide: 'Hide token',
+      copy: 'Copy token',
+      copied: 'Token copied',
+      regenerate: 'Regenerate token',
+      regenerateConfirmTitle: 'Regenerate the rotate token?',
+      regenerateConfirmBody:
+        'Every script and rotate link using the current token will stop working immediately.',
+      unavailable: 'The rotate token could not be loaded.',
+      savedAt: 'New token saved at {time}',
+    },
+    endpoints: {
+      title: 'Endpoints',
+      description:
+        'All endpoints answer JSON except the plain-text rotate response. The ✓ marks the endpoints that need the token.',
+      colMethod: 'Method',
+      colPath: 'Path',
+      colDescription: 'Description',
+      colToken: 'Token',
+    },
+    groups: {
+      groupSession: 'Session',
+      groupRotation: 'Rotation',
+      groupDevice: 'Device',
+      groupSettings: 'Settings',
+      groupMaintenance: 'Maintenance',
+    },
+    epStatus: 'Full dashboard state.',
+    epHealth: 'Liveness and version check.',
+    epRotate: 'Rotates the IP and waits for the new address.',
+    epHistory: 'Rotation history and statistics.',
+    epReconnect: 'Reconnects the Android device.',
+    epBattery: 'Pauses or resumes battery charging.',
+    epProxyRestart: 'Restarts the proxy daemon.',
+    epSettingsGet: 'Current settings and allowed options.',
+    epSettingsPatch: 'Updates one or more settings.',
+    epUsageReset: 'Resets today’s data counters.',
+    epHistoryClear: 'Deletes the rotation history.',
+    epLogsClear: 'Deletes the activity log.',
+    epLogs: 'Activity log, paged with after and limit.',
+    errors: {
+      errorsTitle: 'Error codes',
+      errorsDescription:
+        'Rotate errors are plain text by default and JSON when format=json is set.',
+      errTokenRequired: 'No token was sent.',
+      errInvalidToken: 'The token does not match.',
+      errForbidden: 'This endpoint is loopback only.',
+      errBusy: 'A rotation is already running.',
+      errNotConnected: 'The device is not connected.',
+      errUpstream: 'The rotation failed upstream; the body carries the reason.',
+      errTimeout: 'The rotation did not finish in time.',
+      errMethod: 'Wrong method; the Allow header lists the valid one.',
+    },
+    examples: {
+      examplesTitle: 'Examples',
+      exampleText: 'Token in the query string',
+      exampleHeader: 'Token in a header',
+      exampleJson: 'JSON response',
+      exampleAsync: 'Start without waiting',
+      exampleDocs: 'Get the token with GET {path} from this machine, or copy it above.',
+    },
+    security: {
+      securityTitle: 'Security',
+      securityToken: 'Rotate needs the token; every other endpoint stays open on loopback.',
+      securityLoopback: 'The token endpoints answer loopback requests only.',
+      securityLogs: 'Rotation requests are logged with the API trigger.',
+    },
+    cardTitle: 'Rotate API',
+    cardNoteToken: 'Scripts rotate the IP with a single GET request.',
+    cardNoteText: 'Plain text returns the new IP address.',
+    cardNoteJson: 'Add format=json for a structured response.',
+    cardLink: 'Open the API docs',
+    cardLocalOnly: 'Open this dashboard on the proxy machine to see the token.',
+    cardDisabled: 'The rotate token is unavailable.',
   },
 
   banners: {

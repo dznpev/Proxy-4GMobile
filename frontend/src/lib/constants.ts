@@ -37,6 +37,12 @@ export const ROUTES: Record<string, RouteMeta> = {
     documentTitle: 'Logs',
     icon: 'terminal',
   },
+  'api-docs': {
+    title: 'API',
+    eyebrow: 'Integration',
+    documentTitle: 'API',
+    icon: 'code',
+  },
   settings: {
     title: 'Settings',
     eyebrow: 'Configuration',
@@ -45,12 +51,20 @@ export const ROUTES: Record<string, RouteMeta> = {
   },
 };
 
-export const NAV_ITEMS = ['overview', 'device', 'history', 'logs', 'settings'] as const;
+export const NAV_ITEMS = [
+  'overview',
+  'device',
+  'history',
+  'logs',
+  'api-docs',
+  'settings',
+] as const;
 
 /** Translation keys for the rotation trigger values returned by the API. */
 export const TRIGGER_LABEL_KEYS: Record<string, string> = {
   manual: 'status.triggers.manual',
   auto: 'status.triggers.auto',
+  api: 'status.triggers.api',
   legacy: 'status.triggers.legacy',
   other: 'status.triggers.other',
 };
