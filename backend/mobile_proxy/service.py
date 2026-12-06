@@ -22,6 +22,8 @@ from .storage import (
     DataUsageStore,
     HistoryStore,
     SettingsStore,
+    generate_api_token,
+    public_settings,
     validate_settings,
 )
 
@@ -84,6 +86,14 @@ class MobileProxyService:
         self._usage_store = DataUsageStore(config.usage_path)
         self.settings = self._settings_store.load()
         self.language = self.settings.get("language", DEFAULT_LANGUAGE)
+        if not self.settings.get("api_token"):
+            self.settings["api_token"] = generate_api_token()
+            self._settings_store.save(self.settings)
+            self.events.add(
+                "info",
+                self._t("settings.api_token_created"),
+                source="settings",
+            )
         self.history = self._history_store.load()
 
         self._rotating = False
@@ -240,7 +250,7 @@ class MobileProxyService:
             network = dict(self.network)
             proxy = dict(self.proxy)
             rotation = dict(self.rotation)
-            settings = dict(self.settings)
+            settings = public_settings(dict(self.settings))
             next_at = self._next_rotate_at if settings["auto_rotate_enabled"] else None
             history_preview = [dict(item) for item in self.history[:5]]
             stats = self._stats_locked(now)
@@ -286,7 +296,7 @@ class MobileProxyService:
 
     def settings_payload(self) -> dict[str, Any]:
         with self._state_lock:
-            settings = dict(self.settings)
+            settings = public_settings(dict(self.settings))
             next_at = (
                 self._next_rotate_at if settings["auto_rotate_enabled"] else None
             )
@@ -884,6 +894,7 @@ class MobileProxyService:
 
         label = {
             "auto": self._t("rotation.trigger_auto"),
+            "api": self._t("rotation.trigger_api"),
             "legacy": self._t("rotation.trigger_api"),
         }.get(trigger, self._t("rotation.trigger_manual"))
         self.events.add(
@@ -1269,6 +1280,34 @@ class MobileProxyService:
     # ------------------------------------------------------------------
     # Settings, scheduling and maintenance
     # ------------------------------------------------------------------
+    @property
+    def api_token(self) -> str:
+        """Current rotate API token (never serialised into status/settings payloads)."""
+        with self._state_lock:
+            return str(self.settings.get("api_token", ""))
+
+    def regenerate_api_token(self) -> dict[str, Any]:
+        """Mint a new token, persist it, and log the change."""
+        with self._state_lock:
+            self.settings["api_token"] = generate_api_token()
+            self._settings_store.save(self.settings)
+            token = str(self.settings["api_token"])
+        self.events.add(
+            "info",
+            self._t("settings.api_token_regenerated"),
+            source="settings",
+        )
+        return {"token": token}
+
+    def wait_for_rotation(self, timeout: float) -> bool:
+        """Return True once no rotation thread is running, waiting up to ``timeout``."""
+        with self._state_lock:
+            thread = self._rotation_thread
+        if thread is None:
+            return True
+        thread.join(timeout=timeout)
+        return not thread.is_alive()
+
     def update_settings(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self._state_lock:
             current = dict(self.settings)

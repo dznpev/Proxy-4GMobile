@@ -126,6 +126,22 @@ class DashboardServerTests(unittest.TestCase):
         self.assertEqual(headers["X-Frame-Options"], "DENY")
         self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
 
+    def test_token_created_on_start_and_not_in_status(self) -> None:
+        token = self.service.api_token
+        self.assertRegex(token, r"^[0-9a-f]{32}$")
+
+        _, status = self.json_request("/api/status")
+        self.assertNotIn("api_token", status["settings"])
+
+        _, settings = self.json_request("/api/settings")
+        self.assertNotIn("api_token", settings["settings"])
+
+    def test_regenerate_api_token_replaces_token(self) -> None:
+        before = self.service.api_token
+        payload = self.service.regenerate_api_token()
+        self.assertNotEqual(payload["token"], before)
+        self.assertEqual(self.service.api_token, payload["token"])
+
     def test_status_payload_contract(self) -> None:
         status, payload = self.json_request("/api/status")
         self.assertEqual(status, 200)
