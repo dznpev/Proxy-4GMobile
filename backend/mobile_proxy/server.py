@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hmac
+import ipaddress
 import json
 import sys
 import threading
@@ -48,6 +50,13 @@ SECURITY_HEADERS = {
 
 MAX_BODY_BYTES = 64 * 1024
 
+# GET /api/rotate blocks until the rotation finishes so the caller can rely on
+# a single round-trip. The wait is bounded so a hung device never pins a
+# dashboard thread past the idle timeout, and the socket timeout is longer than
+# the wait so the handler gets to answer instead of the client dropping first.
+ROTATE_WAIT_TIMEOUT = 60.0
+ROTATE_SOCKET_TIMEOUT = 90.0
+
 # Client-side disconnects are normal traffic, not server faults. socketserver's
 # default handle_error prints a full traceback for any exception, which turns a
 # browser closing a keep-alive socket into a scary-looking crash dump.
@@ -62,6 +71,23 @@ CLIENT_DISCONNECT_ERRORS: tuple[type[BaseException], ...] = (
 def _is_client_disconnect(exc: BaseException) -> bool:
     """True when the exception means the peer went away, not that the server broke."""
     return isinstance(exc, CLIENT_DISCONNECT_ERRORS)
+
+
+def _is_loopback(handler: Any) -> bool:
+    """True when the request came from this machine.
+
+    Uses ``ipaddress`` rather than a string comparison so a server bound to a
+    dual-stack address still recognises an IPv4 client arriving as
+    ``::ffff:127.0.0.1``.
+    """
+    try:
+        address = ipaddress.ip_address(handler.client_address[0])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return address.is_loopback
 
 
 class _BadRequest(Exception):
@@ -250,6 +276,54 @@ class _DashboardHandler(BaseHTTPRequestHandler):
         self._send(200, content_type, payload, cache=cache)
 
     # -- Request/response helpers --------------------------------------
+    def _lang(self) -> str:
+        """Active UI language for catalog lookups from a handler thread."""
+        return getattr(self.service, "language", "en")
+
+    # -- API authentication ---------------------------------------------
+    def _request_token(self) -> str | None:
+        """Return the API token offered with this request, or None.
+
+        Three sources in a fixed precedence order: ``Authorization: Bearer`` so
+        any standard HTTP client works unmodified, ``X-Api-Token`` because it is
+        the easiest header to add from curl or fetch, and finally the ``token``
+        query parameter, which is the only option for a plain browser
+        navigation. A higher-priority source that is present but unusable falls
+        through to the next one instead of failing the request.
+        """
+        authorization = self.headers.get("Authorization", "")
+        parts = authorization.split(None, 1)
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            token = parts[1].strip()
+            if token:
+                return token
+        header_token = self.headers.get("X-Api-Token", "").strip()
+        if header_token:
+            return header_token
+        values = parse_qs(urlparse(self.path).query).get("token")
+        if values:
+            token = values[0].strip()
+            if token:
+                return token
+        return None
+
+    def _token_state(self) -> str:
+        """Classify the token on this request as missing, invalid or ok.
+
+        Compares as bytes so a non-ASCII token from a hostile client is simply a
+        mismatch rather than a ``TypeError`` from ``hmac.compare_digest``.
+        """
+        provided = self._request_token()
+        if not provided:
+            return "missing"
+        expected = self.service.api_token
+        if not expected:
+            return "invalid"
+        matched = hmac.compare_digest(
+            provided.encode("utf-8"), expected.encode("utf-8")
+        )
+        return "ok" if matched else "invalid"
+
     def _read_json_body(self) -> dict[str, Any]:
         raw_length = self.headers.get("Content-Length", "0")
         try:
@@ -309,8 +383,31 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             {"ok": False, "error": {"code": code, "message": message}},
         )
 
+    def _plain(
+        self, status: int, text: str, *, extra_headers: dict[str, str] | None = None
+    ) -> None:
+        """Answer with a one-line text body.
+
+        Used by the GET API so ``curl`` and a browser address bar both show a
+        token directly instead of a JSON envelope that has to be parsed by eye.
+        """
+        body = f"{text}\n".encode("utf-8")
+        self._send(
+            status,
+            "text/plain; charset=utf-8",
+            body,
+            cache="no-store",
+            extra_headers=extra_headers,
+        )
+
     def _send(
-        self, status: int, content_type: str, body: bytes, *, cache: str
+        self,
+        status: int,
+        content_type: str,
+        body: bytes,
+        *,
+        cache: str,
+        extra_headers: dict[str, str] | None = None,
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -318,6 +415,9 @@ class _DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         for name, value in SECURITY_HEADERS.items():
             self.send_header(name, value)
+        if extra_headers:
+            for name, value in extra_headers.items():
+                self.send_header(name, value)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)

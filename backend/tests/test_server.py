@@ -13,6 +13,7 @@ import unittest
 from contextlib import redirect_stderr
 from http.client import HTTPConnection
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -390,6 +391,63 @@ class DashboardServerTests(unittest.TestCase):
         self.assertTrue(server_module._is_client_disconnect(TimeoutError()))
         self.assertFalse(server_module._is_client_disconnect(RuntimeError()))
         self.assertFalse(server_module._is_client_disconnect(ValueError()))
+
+    def test_loopback_helper_handles_mapped_ipv4(self) -> None:
+        from backend.mobile_proxy.server import _is_loopback
+
+        def handler(host: str):
+            return SimpleNamespace(client_address=(host, 1234))
+
+        self.assertTrue(_is_loopback(handler("127.0.0.1")))
+        self.assertTrue(_is_loopback(handler("127.0.0.53")))
+        self.assertTrue(_is_loopback(handler("::1")))
+        self.assertTrue(_is_loopback(handler("::ffff:127.0.0.1")))
+        self.assertFalse(_is_loopback(handler("10.0.0.5")))
+        self.assertFalse(_is_loopback(handler("not-an-ip")))
+
+    def test_request_token_precedence_and_state(self) -> None:
+        from backend.mobile_proxy.server import _DashboardHandler
+
+        def extract(headers: dict[str, str] | None = None, path: str = "/api/rotate"):
+            return _DashboardHandler._request_token(
+                SimpleNamespace(headers=headers or {}, path=path)
+            )
+
+        self.assertEqual(extract({"Authorization": "Bearer abc"}), "abc")
+        self.assertEqual(extract({"Authorization": "bearer   abc  "}), "abc")
+        self.assertEqual(
+            extract({"Authorization": "BeArEr abc", "X-Api-Token": "ignored"}), "abc"
+        )
+        # A non-Bearer Authorization header must fall through, not crash.
+        self.assertEqual(
+            extract({"Authorization": "Basic zzz", "X-Api-Token": "hdr"}), "hdr"
+        )
+        self.assertEqual(extract({"Authorization": "Bearer"}), None)
+        self.assertEqual(extract({"X-Api-Token": " hdr "}), "hdr")
+        self.assertEqual(extract(path="/api/rotate?token=q"), "q")
+        self.assertEqual(
+            extract({"Authorization": "Basic zzz"}, "/api/rotate?token=q"), "q"
+        )
+        self.assertEqual(
+            extract({"X-Api-Token": "hdr"}, "/api/rotate?token=q"), "hdr"
+        )
+        self.assertIsNone(extract())
+
+        def state(token: str, provided: str | None) -> str:
+            request = SimpleNamespace(
+                service=SimpleNamespace(api_token=token),
+                headers={"X-Api-Token": provided} if provided else {},
+                path="/api/rotate",
+            )
+            request._request_token = lambda: _DashboardHandler._request_token(request)
+            return _DashboardHandler._token_state(request)
+
+        self.assertEqual(state("secret", "secret"), "ok")
+        self.assertEqual(state("secret", "wrong"), "invalid")
+        self.assertEqual(state("secret", None), "missing")
+        # A service with no token store must never authenticate anything.
+        self.assertEqual(state("", ""), "missing")
+        self.assertEqual(state("", "anything"), "invalid")
 
     def test_stalled_request_body_does_not_print_traceback(self) -> None:
         """A client that stalls mid-body must not leave a traceback behind.
