@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { TokenRow } from '../components/TokenRow';
@@ -29,6 +29,9 @@ interface EndpointGroup {
   rows: EndpointRow[];
 }
 
+/** Cells in one endpoint row: method, path, description, token. */
+const COLUMN_COUNT = 4;
+
 /** Endpoint catalogue in reading order: session, rotation, device, settings, upkeep. */
 const ENDPOINT_GROUPS: EndpointGroup[] = [
   {
@@ -37,11 +40,7 @@ const ENDPOINT_GROUPS: EndpointGroup[] = [
     rows: [
       { method: 'GET', path: '/api/status', descriptionKey: 'apiDocs.epStatus' },
       { method: 'GET', path: '/api/health', descriptionKey: 'apiDocs.epHealth' },
-      {
-        method: 'GET',
-        path: '/api/logs?after=&limit=',
-        descriptionKey: 'apiDocs.epLogs',
-      },
+      { method: 'GET', path: '/api/logs', descriptionKey: 'apiDocs.epLogs' },
     ],
   },
   {
@@ -122,7 +121,7 @@ interface ErrorCode {
   descriptionKey: string;
 }
 
-/** Every error the rotate contract can return, all pinned by backend tests. */
+/** API error codes, all pinned by backend tests; 403/405 belong to the token routes. */
 const ERROR_CODES: ErrorCode[] = [
   { code: '401 token_required', descriptionKey: 'apiDocs.errors.errTokenRequired' },
   { code: '401 invalid_token', descriptionKey: 'apiDocs.errors.errInvalidToken' },
@@ -150,6 +149,41 @@ function buildExamples(base: string): string[] {
     `curl "${base}/api/rotate?token=${token}&format=json"`,
     `curl "${base}/api/rotate?token=${token}&wait=0"`,
   ];
+}
+
+interface DocsCardProps {
+  /** Card id, also the deep-link target; the title id is derived from it. */
+  id: string;
+  /** Locale key for the card title. */
+  titleKey: string;
+  children: ReactNode;
+}
+
+/**
+ * One docs card: eyebrow, heading, and body. The heading id is derived from the
+ * card id so callers cannot point `aria-labelledby` at the wrong element.
+ */
+function DocsCard({ id, titleKey, children }: DocsCardProps) {
+  const { t } = useI18n();
+  const titleId = `api-docs-${id}-title`;
+  return (
+    <Card
+      render={<article />}
+      id={id}
+      className="mb-4 scroll-mt-[96px] last:mb-0"
+      aria-labelledby={titleId}
+    >
+      <CardHeader>
+        <div>
+          <p className="eyebrow">{t('apiDocs.page.eyebrow')}</p>
+          <CardTitle render={<h2 />} id={titleId}>
+            {t(titleKey)}
+          </CardTitle>
+        </div>
+      </CardHeader>
+      {children}
+    </Card>
+  );
 }
 
 export function ApiDocsPage() {
@@ -186,37 +220,11 @@ export function ApiDocsPage() {
         </div>
       </div>
 
-      <Card
-        render={<article />}
-        id="token"
-        className="mb-4 scroll-mt-[96px]"
-        aria-labelledby="api-docs-token-title"
-      >
-        <CardHeader>
-          <div>
-            <p className="eyebrow">{t('apiDocs.page.eyebrow')}</p>
-            <CardTitle render={<h2 />} id="api-docs-token-title">
-              {t('apiDocs.token.title')}
-            </CardTitle>
-          </div>
-        </CardHeader>
+      <DocsCard id="token" titleKey="apiDocs.token.title">
         <TokenRow value={token} available={tokenAvailable} showRegenerate />
-      </Card>
+      </DocsCard>
 
-      <Card
-        render={<article />}
-        id="endpoints"
-        className="mb-4 scroll-mt-[96px]"
-        aria-labelledby="api-docs-endpoints-title"
-      >
-        <CardHeader>
-          <div>
-            <p className="eyebrow">{t('apiDocs.page.eyebrow')}</p>
-            <CardTitle render={<h2 />} id="api-docs-endpoints-title">
-              {t('apiDocs.endpoints.title')}
-            </CardTitle>
-          </div>
-        </CardHeader>
+      <DocsCard id="endpoints" titleKey="apiDocs.endpoints.title">
         <p className="meta-text mb-3">{t('apiDocs.endpoints.description')}</p>
         <Table className="min-w-[480px] [&_td:nth-child(3)]:whitespace-normal max-[640px]:min-w-0 max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden">
           <TableCaption className="visually-hidden">
@@ -233,9 +241,12 @@ export function ApiDocsPage() {
           {ENDPOINT_GROUPS.map((group) => (
             <TableBody key={group.key} data-group={group.key}>
               <TableRow>
+                {/* Row-level header: `scope="row"` labels this row only, so the
+                    span is layout, not a column claim. The description column
+                    hides below 640px and the browser clamps the span. */}
                 <TableHead
-                  scope="colgroup"
-                  colSpan={4}
+                  scope="row"
+                  colSpan={COLUMN_COUNT}
                   className="pt-4 text-(--text-secondary)"
                 >
                   {t(group.labelKey)}
@@ -252,33 +263,24 @@ export function ApiDocsPage() {
                   <TableCell className="whitespace-normal">
                     {t(row.descriptionKey)}
                   </TableCell>
-                  <TableCell
-                    className="text-center"
-                    aria-label={row.token ? t('apiDocs.endpoints.colToken') : undefined}
-                  >
-                    {row.token ? '✓' : ''}
+                  <TableCell className="text-center">
+                    {row.token ? (
+                      <>
+                        <span aria-hidden="true">✓</span>
+                        <span className="visually-hidden">
+                          {t('apiDocs.endpoints.colToken')}
+                        </span>
+                      </>
+                    ) : null}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           ))}
         </Table>
-      </Card>
+      </DocsCard>
 
-      <Card
-        render={<article />}
-        id="errors"
-        className="mb-4 scroll-mt-[96px]"
-        aria-labelledby="api-docs-errors-title"
-      >
-        <CardHeader>
-          <div>
-            <p className="eyebrow">{t('apiDocs.page.eyebrow')}</p>
-            <CardTitle render={<h2 />} id="api-docs-errors-title">
-              {t('apiDocs.errors.errorsTitle')}
-            </CardTitle>
-          </div>
-        </CardHeader>
+      <DocsCard id="errors" titleKey="apiDocs.errors.errorsTitle">
         <p className="meta-text">{t('apiDocs.errors.errorsDescription')}</p>
         <dl className="endpoint-list">
           {ERROR_CODES.map((item) => (
@@ -290,22 +292,9 @@ export function ApiDocsPage() {
             </div>
           ))}
         </dl>
-      </Card>
+      </DocsCard>
 
-      <Card
-        render={<article />}
-        id="examples"
-        className="mb-4 scroll-mt-[96px]"
-        aria-labelledby="api-docs-examples-title"
-      >
-        <CardHeader>
-          <div>
-            <p className="eyebrow">{t('apiDocs.page.eyebrow')}</p>
-            <CardTitle render={<h2 />} id="api-docs-examples-title">
-              {t('apiDocs.examples.examplesTitle')}
-            </CardTitle>
-          </div>
-        </CardHeader>
+      <DocsCard id="examples" titleKey="apiDocs.examples.examplesTitle">
         {examples.map((command, index) => (
           <div key={command} className="mb-3 last:mb-0">
             <p className="meta-text mb-1">{t(EXAMPLE_LABELS[index])}</p>
@@ -326,28 +315,15 @@ export function ApiDocsPage() {
         <p className="meta-text mt-3">
           {t('apiDocs.examples.exampleDocs', { path: '/api/token' })}
         </p>
-      </Card>
+      </DocsCard>
 
-      <Card
-        render={<article />}
-        id="security"
-        className="scroll-mt-[96px]"
-        aria-labelledby="api-docs-security-title"
-      >
-        <CardHeader>
-          <div>
-            <p className="eyebrow">{t('apiDocs.page.eyebrow')}</p>
-            <CardTitle render={<h2 />} id="api-docs-security-title">
-              {t('apiDocs.security.securityTitle')}
-            </CardTitle>
-          </div>
-        </CardHeader>
+      <DocsCard id="security" titleKey="apiDocs.security.securityTitle">
         <ul className="bullet-list mt-0">
           <li>{t('apiDocs.security.securityToken')}</li>
           <li>{t('apiDocs.security.securityLoopback')}</li>
           <li>{t('apiDocs.security.securityLogs')}</li>
         </ul>
-      </Card>
+      </DocsCard>
     </section>
   );
 }

@@ -608,7 +608,7 @@ const en = {
       title: 'API',
       lead: 'Control the proxy from scripts and other tools over the local HTTP API.',
       urlWarning:
-        'Replace {origin} with this dashboard’s address. The API only listens on loopback.',
+        'The API answers at {origin}. It listens on loopback by default; exposing it on any other address is your own risk.',
     },
     token: {
       title: 'Rotate token',
@@ -657,7 +657,7 @@ const en = {
     errors: {
       errorsTitle: 'Error codes',
       errorsDescription:
-        'Rotate errors are plain text by default and JSON when format=json is set.',
+        'API errors are JSON. Rotate errors are the exception: plain text unless format=json is set.',
       errTokenRequired: 'No token was sent.',
       errInvalidToken: 'The token does not match.',
       errForbidden: 'This endpoint is loopback only.',

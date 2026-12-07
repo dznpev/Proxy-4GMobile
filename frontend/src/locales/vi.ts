@@ -606,7 +606,7 @@ const vi: typeof en = {
       title: 'API',
       lead: 'Điều khiển máy chủ proxy từ script và công cụ khác qua HTTP API nội bộ.',
       urlWarning:
-        'Thay {origin} bằng địa chỉ dashboard này. API chỉ lắng nghe trên loopback.',
+        'API trả lời tại {origin}. Mặc định nó chỉ lắng nghe trên loopback; mở ra địa chỉ khác là rủi ro của bạn.',
     },
     token: {
       title: 'Token xoay IP',
@@ -655,7 +655,7 @@ const vi: typeof en = {
     errors: {
       errorsTitle: 'Mã lỗi',
       errorsDescription:
-        'Lỗi xoay trả văn bản thuần mặc định, và JSON khi đặt format=json.',
+        'Lỗi API trả về JSON. Lỗi xoay là ngoại lệ: văn bản thuần, trừ khi đặt format=json.',
       errTokenRequired: 'Chưa gửi token.',
       errInvalidToken: 'Token không khớp.',
       errForbidden: 'Endpoint này chỉ chấp nhận loopback.',
