@@ -8,6 +8,7 @@ import re
 import socket
 import struct
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import redirect_stderr
@@ -251,6 +252,20 @@ class DashboardServerTests(unittest.TestCase):
         status, payload = self.json_request("/api/rotate", method="PATCH", payload={})
         self.assertEqual(status, 404)
         self.assertEqual(payload["error"]["code"], "not_found")
+
+    def test_settings_patch_cannot_overwrite_api_token(self) -> None:
+        """The settings route must never accept a client-supplied rotate token."""
+        before = self.service.api_token
+        status, payload = self.json_request(
+            "/api/settings", method="PATCH", payload={"api_token": "deadbeef"}
+        )
+        self.assertEqual(status, 200)
+        self.assertNotIn("api_token", payload["settings"])
+        self.assertEqual(self.service.api_token, before)
+
+        status, settings = self.json_request("/api/settings")
+        self.assertEqual(status, 200)
+        self.assertNotIn("api_token", settings["settings"])
 
     def test_patch_with_body_keeps_connection_in_sync(self) -> None:
         body = json.dumps({"unexpected": True})
@@ -779,6 +794,85 @@ class DashboardServerTests(unittest.TestCase):
             server.stop()
             service.stop()
 
+    def test_rotate_busy_returns_409_without_header(self) -> None:
+        """A second rotate while one is in flight must answer 409 and no header."""
+        from backend.mobile_proxy.network import NetworkInfo
+
+        class BlockingChecker:
+            """Static IP; holds the rotation's verification check until released."""
+
+            def __init__(self) -> None:
+                self.hold = threading.Event()
+                self.entered = threading.Event()
+                self.release = threading.Event()
+
+            def check(self, proxy_port: int) -> NetworkInfo:
+                if self.hold.is_set():
+                    self.entered.set()
+                    self.release.wait(timeout=10)
+                return NetworkInfo(
+                    ip="203.0.113.9",
+                    isp="Test ISP",
+                    city="Test City",
+                    region="Test Region",
+                    country="Testland",
+                    latency_ms=10,
+                    checked_at=time.time(),
+                )
+
+        checker = BlockingChecker()
+        service = MobileProxyService(
+            AppConfig(
+                proxy_port=0,
+                control_port=0,
+                data_dir=Path(self.temporary.name),
+                demo=True,
+            ),
+            demo=True,
+            checker=checker,
+            echo_logs=False,
+            time_scale=0.01,
+        )
+        server = DashboardServer(service, self.config)
+        service.start()
+        server.start()
+        first: dict = {}
+
+        def rotate_once() -> None:
+            first["status"], first["headers"], first["body"] = self.request(
+                f"/api/rotate?token={service.api_token}&format=json",
+                port=server.port,
+            )
+
+        checker.hold.set()
+        worker = threading.Thread(target=rotate_once, daemon=True)
+        try:
+            worker.start()
+            deadline = time.time() + 10
+            while time.time() < deadline and not service.rotation["running"]:
+                time.sleep(0.01)
+            self.assertTrue(service.rotation["running"], "rotation never started")
+            self.assertTrue(
+                checker.entered.wait(timeout=10),
+                "rotation never reached the verification check",
+            )
+
+            status, headers, body = self.request(
+                f"/api/rotate?token={service.api_token}&format=json",
+                port=server.port,
+            )
+            self.assertEqual(status, 409)
+            self.assertNotIn("X-Ip-Changed", headers)
+            self.assertEqual(json.loads(body)["error"]["code"], "busy")
+        finally:
+            checker.release.set()
+            worker.join(timeout=10)
+            service.wait_for_rotation(timeout=10)
+            server.stop()
+            service.stop()
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(first.get("status"), 200)
+
     def test_token_endpoint_returns_token(self) -> None:
         status, payload = self.json_request("/api/token")
         self.assertEqual(status, 200)
@@ -794,6 +888,24 @@ class DashboardServerTests(unittest.TestCase):
         from backend.mobile_proxy.server import _is_loopback
 
         self.assertFalse(_is_loopback(SimpleNamespace(client_address=("10.0.0.5", 1))))
+
+    def test_token_routes_reject_non_loopback(self) -> None:
+        """Both token routes must answer 403 and never leak the token."""
+        with patch("backend.mobile_proxy.server._is_loopback", return_value=False):
+            status, payload = self.json_request("/api/token")
+            self.assertEqual(status, 403)
+            self.assertNotIn("token", payload)
+
+            status, payload = self.json_request(
+                "/api/token/regenerate", method="POST", payload={}
+            )
+            self.assertEqual(status, 403)
+            self.assertNotIn("token", payload)
+
+        # The patch is gone, so the same route answers with a token again.
+        status, payload = self.json_request("/api/token")
+        self.assertEqual(status, 200)
+        self.assertIn("token", payload)
 
     def test_regenerate_endpoint_refreshes_token(self) -> None:
         old = self.service.api_token

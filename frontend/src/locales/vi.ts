@@ -585,7 +585,7 @@ const vi: typeof en = {
       title: 'API',
       lead: 'Điều khiển máy chủ proxy từ script và công cụ khác qua HTTP API nội bộ.',
       urlWarning:
-        'API trả lời tại {origin}. Mặc định nó chỉ lắng nghe trên loopback; mở ra địa chỉ khác là rủi ro của bạn.',
+        'API trả lời tại {origin}. Mặc định nó chỉ lắng nghe trên loopback; mở ra địa chỉ khác là rủi ro của bạn. URL có ?token= có thể lưu lại trong lịch sử trình duyệt và nhật ký của mọi trung gian, nên ưu tiên header Authorization: Bearer trong script.',
     },
     token: {
       title: 'Token xoay IP',
@@ -631,6 +631,7 @@ const vi: typeof en = {
     epHistoryClear: 'Xoá lịch sử xoay.',
     epLogsClear: 'Xoá nhật ký hoạt động.',
     epLogs: 'Nhật ký hoạt động, phân trang bằng after và limit.',
+    epCheck: 'Kiểm tra lại mạng và làm mới thông tin IP.',
     errors: {
       errorsTitle: 'Mã lỗi',
       errorsDescription:
@@ -656,7 +657,7 @@ const vi: typeof en = {
     security: {
       securityTitle: 'Bảo mật',
       securityToken:
-        'Xoay IP cần token; các endpoint còn lại vẫn mở trên loopback.',
+        'Xoay IP cần token; các endpoint còn lại không có xác thực trên địa chỉ bind đã cấu hình.',
       securityLoopback: 'Endpoint token chỉ phản hồi yêu cầu từ loopback.',
       securityLogs: 'Yêu cầu xoay được ghi nhật ký với nguồn API.',
     },

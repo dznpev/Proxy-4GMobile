@@ -413,7 +413,7 @@ npm run build
 ## Bảo mật
 
 - Endpoint xoay IP yêu cầu API token được lưu trong `data/settings.json`. Token được tạo ở lần khởi chạy đầu tiên; `GET /api/token` chỉ cho phép loopback. Token bị loại khỏi phản hồi `/api/status` và `/api/settings`.
-- Các endpoint API khác vẫn mở trên địa chỉ bind đã cấu hình. URL không được ghi vào nhật ký. Dashboard mặc định bind `127.0.0.1`; nếu dùng `--host 0.0.0.0`, hãy dùng mạng tin cậy và đặt xác thực hoặc reverse proxy phía trước dashboard.
+- Các endpoint API khác vẫn không có xác thực trên địa chỉ bind đã cấu hình. URL không được ghi vào nhật ký. Dashboard mặc định bind `127.0.0.1`; nếu dùng `--host 0.0.0.0`, hãy dùng mạng tin cậy. Reverse proxy đặt trước dashboard phải tự xác thực hoặc từ chối hai route `/api/token*`, vì proxy cùng máy làm client từ xa trông như `127.0.0.1`.
 - Server gửi Content Security Policy nghiêm ngặt, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` và các header tăng cường bảo mật khác.
 - Không commit thư mục `data/`: thư mục này có thể chứa lịch sử IP, thông tin nhà mạng và cấu hình cá nhân.
 - Proxy không có xác thực riêng. Chỉ bind loopback và tránh mở ra Internet.

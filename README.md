@@ -413,7 +413,7 @@ npm run build
 ## Security
 
 - The rotate endpoint requires the API token, stored in `data/settings.json`. The token is minted on first start; `GET /api/token` is loopback-only. Token values are stripped from `/api/status` and `/api/settings` responses.
-- Other API endpoints remain open on the configured bind address. URLs are not logged. The dashboard binds to `127.0.0.1` by default; if you use `--host 0.0.0.0`, use a trusted network and add authentication or a reverse proxy in front of the dashboard.
+- Other API endpoints remain unauthenticated on the configured bind address. URLs are not logged. The dashboard binds to `127.0.0.1` by default; if you use `--host 0.0.0.0`, use a trusted network. A reverse proxy in front of the dashboard must enforce authentication or refuse the two `/api/token*` routes, because a same-host proxy makes remote clients look like `127.0.0.1`.
 - The server sends a strict Content Security Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and other hardening headers.
 - Do not commit `data/`: it can contain IP history, carrier details, and personal configuration.
 - The proxy has no authentication of its own. Bind it to loopback and avoid exposing it to the Internet.

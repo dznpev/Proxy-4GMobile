@@ -677,7 +677,10 @@ export function OverviewPage() {
             </div>
           </CardHeader>
 
-          <TokenRow value={token} available={tokenAvailable} />
+          <TokenRow
+            value={`${app?.dashboard_url || window.location.origin}/api/rotate?token=${token ?? ''}`}
+            available={tokenAvailable}
+          />
 
           <p className="meta-text mt-3">{t('apiDocs.cardNoteToken')}</p>
           <p className="meta-text mt-1">{t('apiDocs.cardNoteText')}</p>

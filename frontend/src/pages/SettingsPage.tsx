@@ -67,7 +67,7 @@ export function SettingsPage() {
   const limitRef = useRef<HTMLInputElement | null>(null);
 
   const app = status?.app;
-  const version = app?.version || '2.0.0';
+  const version = app?.version || '2.1.0';
   const dashboardUrl = app?.dashboard_url || window.location.origin;
   const proxyUrl = app?.proxy_url || '—';
   const dataDir = app?.data_dir || '—';

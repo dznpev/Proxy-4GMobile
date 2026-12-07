@@ -386,30 +386,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     return promise;
   }, [applyStatus, handleServiceDown]);
 
-  const refreshAll = useCallback(
-    async ({ spinner = false }: { spinner?: boolean } = {}) => {
-      if (spinner) setRefreshing(true);
-      try {
-        const ok = await loadStatus();
-        const tasks: Array<Promise<boolean>> = [loadLogs({ silent: true })];
-        if (routeRef.current === 'history') tasks.push(loadHistory({ silent: true }));
-        if (routeRef.current === 'settings') tasks.push(loadSettings({ silent: true }));
-        await Promise.allSettled(tasks);
-
-        if (spinner && !ok) {
-          showToast(
-            'error',
-            t('toasts.refreshFailed.title'),
-            statusErrorRef.current || t('toasts.refreshFailed.message'),
-          );
-        }
-      } finally {
-        if (spinner) setRefreshing(false);
-      }
-    },
-    [loadHistory, loadLogs, loadSettings, loadStatus, showToast, t],
-  );
-
   const refreshToken = useCallback(async (): Promise<boolean> => {
     try {
       const payload = await dashboardApi.token();
@@ -424,6 +400,43 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       return false;
     }
   }, []);
+
+  const refreshAll = useCallback(
+    async ({ spinner = false }: { spinner?: boolean } = {}) => {
+      if (spinner) setRefreshing(true);
+      try {
+        const ok = await loadStatus();
+        const tasks: Array<Promise<boolean>> = [loadLogs({ silent: true })];
+        if (routeRef.current === 'history') tasks.push(loadHistory({ silent: true }));
+        if (routeRef.current === 'settings') tasks.push(loadSettings({ silent: true }));
+        // The boot fetch can fail while the service is still warming up. Retry it
+        // on the next refresh so Rotate does not stay disabled until a reload.
+        if (!tokenAvailable && !token) tasks.push(refreshToken());
+        await Promise.allSettled(tasks);
+
+        if (spinner && !ok) {
+          showToast(
+            'error',
+            t('toasts.refreshFailed.title'),
+            statusErrorRef.current || t('toasts.refreshFailed.message'),
+          );
+        }
+      } finally {
+        if (spinner) setRefreshing(false);
+      }
+    },
+    [
+      loadHistory,
+      loadLogs,
+      loadSettings,
+      loadStatus,
+      refreshToken,
+      showToast,
+      t,
+      token,
+      tokenAvailable,
+    ],
+  );
 
   const regenerateToken = useCallback(async (): Promise<boolean> => {
     try {

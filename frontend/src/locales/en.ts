@@ -587,7 +587,7 @@ const en = {
       title: 'API',
       lead: 'Control the proxy from scripts and other tools over the local HTTP API.',
       urlWarning:
-        'The API answers at {origin}. It listens on loopback by default; exposing it on any other address is your own risk.',
+        'The API answers at {origin}. It listens on loopback by default; exposing it on any other address is your own risk. A ?token= URL can persist in browser history and in the logs of any intermediary, so prefer the Authorization: Bearer header in scripts.',
     },
     token: {
       title: 'Rotate token',
@@ -633,6 +633,7 @@ const en = {
     epHistoryClear: 'Deletes the rotation history.',
     epLogsClear: 'Deletes the activity log.',
     epLogs: 'Activity log, paged with after and limit.',
+    epCheck: 'Re-checks the network and refreshes the IP details.',
     errors: {
       errorsTitle: 'Error codes',
       errorsDescription:
@@ -656,7 +657,8 @@ const en = {
     },
     security: {
       securityTitle: 'Security',
-      securityToken: 'Rotate needs the token; every other endpoint stays open on loopback.',
+      securityToken:
+        'Rotate needs the token; every other endpoint is unauthenticated on the configured bind address.',
       securityLoopback: 'The token endpoints answer loopback requests only.',
       securityLogs: 'Rotation requests are logged with the API trigger.',
     },

@@ -120,7 +120,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     setSidebarOpen(false);
   }, [location.pathname]);
 
-  const version = status?.app?.version || '2.0.0';
+  const version = status?.app?.version || '2.1.0';
   const busy = connection === 'loading';
 
   return (

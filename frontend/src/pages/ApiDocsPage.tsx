@@ -41,6 +41,7 @@ const ENDPOINT_GROUPS: EndpointGroup[] = [
       { method: 'GET', path: '/api/status', descriptionKey: 'apiDocs.epStatus' },
       { method: 'GET', path: '/api/health', descriptionKey: 'apiDocs.epHealth' },
       { method: 'GET', path: '/api/logs', descriptionKey: 'apiDocs.epLogs' },
+      { method: 'POST', path: '/api/check', descriptionKey: 'apiDocs.epCheck' },
     ],
   },
   {

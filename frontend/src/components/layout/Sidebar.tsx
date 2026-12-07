@@ -43,7 +43,7 @@ export function Sidebar({
   const activeRoute = pathname.replace(/^\//, '') || 'overview';
   const app = status?.app;
   const device = status?.device;
-  const version = app?.version || '2.0.0';
+  const version = app?.version || '2.1.0';
 
   let port: string | number = app?.control_port ?? '—';
   try {

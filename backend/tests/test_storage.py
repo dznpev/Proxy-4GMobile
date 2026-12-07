@@ -97,6 +97,32 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(store.load(), saved)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), saved)
 
+    def test_real_api_token_survives_restart(self) -> None:
+        """A real 32-hex token must reload byte-for-byte with changed settings."""
+        token = "0123456789abcdef0123456789abcdef"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            saved = {
+                "auto_rotate_enabled": False,
+                "auto_rotate_interval_min": 90,
+                "rotate_method": "airplane",
+                "daily_data_limit_gb": 12.5,
+                "language": "vi",
+                "api_token": token,
+            }
+            SettingsStore(path).save(saved)
+            self.assertEqual(
+                json.loads(path.read_text(encoding="utf-8"))["api_token"], token
+            )
+
+            restored = SettingsStore(path).load()
+            self.assertEqual(restored["api_token"], token)
+            self.assertFalse(restored["auto_rotate_enabled"])
+            self.assertEqual(restored["auto_rotate_interval_min"], 90)
+            self.assertEqual(restored["rotate_method"], "airplane")
+            self.assertEqual(restored["daily_data_limit_gb"], 12.5)
+            self.assertEqual(restored["language"], "vi")
+
     def test_garbled_api_token_preserves_other_settings(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"
