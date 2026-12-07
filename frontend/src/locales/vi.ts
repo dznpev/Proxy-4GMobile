@@ -340,8 +340,6 @@ const vi: typeof en = {
     checkTitleNoDevice: 'Cần kết nối thiết bị trước khi kiểm tra.',
     rotateEyebrow: 'Đổi IP',
     rotateTitle: 'Xoay IP',
-    autoOn: 'Tự động bật',
-    autoOff: 'Tự động tắt',
     rotationProgress: 'Tiến độ xoay IP',
     rotationSteps: 'Tiến trình xoay IP',
     autoNextOff: 'Tự động: đang tắt',

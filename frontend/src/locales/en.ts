@@ -342,8 +342,6 @@ const en = {
     checkTitleNoDevice: 'Connect a device before checking.',
     rotateEyebrow: 'Change IP',
     rotateTitle: 'Rotate IP',
-    autoOn: 'Auto on',
-    autoOff: 'Auto off',
     rotationProgress: 'IP rotation progress',
     rotationSteps: 'IP rotation steps',
     autoNextOff: 'Auto: off',

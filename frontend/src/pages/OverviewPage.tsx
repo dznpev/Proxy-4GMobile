@@ -231,6 +231,9 @@ export function OverviewPage() {
   }
 
   const autoEnabled = Boolean(auto?.enabled ?? status?.settings?.auto_rotate_enabled ?? false);
+  const autoInterval = Number(
+    auto?.interval_min ?? status?.settings?.auto_rotate_interval_min ?? 30,
+  );
   const autoNextAt = auto?.next_at ?? null;
   const deviceConnected = Boolean(device?.connected);
 
@@ -408,6 +411,9 @@ export function OverviewPage() {
                       {t('settings.autoLabel')}
                     </p>
                     <p className="meta-text">{autoNextInline}</p>
+                    <p className="meta-text">
+                      {t('common.minutesValue', { count: autoInterval })}
+                    </p>
                   </div>
                   <Switch
                     checked={autoChecked}
@@ -530,9 +536,7 @@ export function OverviewPage() {
               <Icon name="phone" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <p className="device-name">{device?.model || t('overview.noDevice')}</p>
-              </div>
+              <p className="device-name">{device?.model || t('overview.noDevice')}</p>
               <p className="meta-text">{deviceSub}</p>
             </div>
           </div>
@@ -689,7 +693,7 @@ export function OverviewPage() {
         <Card render={<article />} aria-labelledby="battery-summary-title">
           <CardHeader>
             <div>
-              <p className="eyebrow">{t('overview.deviceEyebrow')}</p>
+              <p className="eyebrow">{t('device.batteryEyebrow')}</p>
               <CardTitle render={<h2 />} id="battery-summary-title">
                 {t('overview.batteryTitle')}
               </CardTitle>
