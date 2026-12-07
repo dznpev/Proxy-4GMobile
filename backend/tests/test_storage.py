@@ -90,11 +90,76 @@ class StoreTests(unittest.TestCase):
                 "rotate_method": "data",
                 "daily_data_limit_gb": 4.0,
                 "language": "vi",
+                "api_token": "",
             }
             store.save(saved)
 
             self.assertEqual(store.load(), saved)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), saved)
+
+    def test_real_api_token_survives_restart(self) -> None:
+        """A real 32-hex token must reload byte-for-byte with changed settings."""
+        token = "0123456789abcdef0123456789abcdef"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            saved = {
+                "auto_rotate_enabled": False,
+                "auto_rotate_interval_min": 90,
+                "rotate_method": "airplane",
+                "daily_data_limit_gb": 12.5,
+                "language": "vi",
+                "api_token": token,
+            }
+            SettingsStore(path).save(saved)
+            self.assertEqual(
+                json.loads(path.read_text(encoding="utf-8"))["api_token"], token
+            )
+
+            restored = SettingsStore(path).load()
+            self.assertEqual(restored["api_token"], token)
+            self.assertFalse(restored["auto_rotate_enabled"])
+            self.assertEqual(restored["auto_rotate_interval_min"], 90)
+            self.assertEqual(restored["rotate_method"], "airplane")
+            self.assertEqual(restored["daily_data_limit_gb"], 12.5)
+            self.assertEqual(restored["language"], "vi")
+
+    def test_garbled_api_token_preserves_other_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "auto_rotate_enabled": True,
+                        "auto_rotate_interval_min": 45,
+                        "rotate_method": "data",
+                        "daily_data_limit_gb": 7.5,
+                        "language": "vi",
+                        "api_token": "not-a-valid-token",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            settings = SettingsStore(path).load()
+            self.assertTrue(settings["auto_rotate_enabled"])
+            self.assertEqual(settings["auto_rotate_interval_min"], 45)
+            self.assertEqual(settings["rotate_method"], "data")
+            self.assertEqual(settings["daily_data_limit_gb"], 7.5)
+            self.assertEqual(settings["language"], "vi")
+            self.assertEqual(settings["api_token"], "")
+
+    def test_public_settings_omits_token(self) -> None:
+        from backend.mobile_proxy.storage import public_settings
+
+        payload = public_settings({"language": "en", "api_token": "a" * 32})
+        self.assertNotIn("api_token", payload)
+        self.assertEqual(payload["language"], "en")
+
+    def test_generate_api_token_is_32_hex(self) -> None:
+        from backend.mobile_proxy.storage import generate_api_token
+
+        token = generate_api_token()
+        self.assertEqual(len(token), 32)
+        self.assertRegex(token, r"^[0-9a-f]{32}$")
 
     def test_invalid_settings_file_falls_back_to_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

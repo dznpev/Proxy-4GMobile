@@ -7,6 +7,7 @@ import type {
   Settings,
   SettingsResponse,
   StatusResponse,
+  TokenInfo,
 } from './types';
 
 export class ApiError extends Error {
@@ -28,19 +29,24 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH';
   body?: unknown;
   timeout?: number;
+  headers?: Record<string, string>;
 }
 
 async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, timeout = 12_000 } = options;
+  const { method = 'GET', body, timeout = 12_000, headers } = options;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeout);
+  const mergedHeaders = {
+    ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    ...headers,
+  };
 
   try {
     const response = await fetch(path, {
       method,
       cache: 'no-store',
       credentials: 'same-origin',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: Object.keys(mergedHeaders).length ? mergedHeaders : undefined,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
@@ -86,8 +92,17 @@ export const dashboardApi = {
     api<LogsResponse>(`/api/logs?after=${encodeURIComponent(after)}&limit=${limit}`),
   history: () => api<HistoryResponse>('/api/history'),
   settings: () => api<SettingsResponse>('/api/settings'),
-  rotate: () =>
-    api<RotateResponse>('/api/rotate', { method: 'POST', body: {}, timeout: 15_000 }),
+  token: () => api<TokenInfo>('/api/token', { timeout: 8_000 }),
+  regenerateToken: () =>
+    api<{ ok: true; token: string }>('/api/token/regenerate', {
+      method: 'POST',
+      body: {},
+      timeout: 10_000,
+    }),
+  rotate: (token: string) =>
+    api<RotateResponse>(`/api/rotate?wait=0&token=${encodeURIComponent(token)}`, {
+      timeout: 15_000,
+    }),
   check: () =>
     api<CheckResponse>('/api/check', { method: 'POST', body: {}, timeout: 25_000 }),
   saveSettings: (patch: Partial<Settings>) =>

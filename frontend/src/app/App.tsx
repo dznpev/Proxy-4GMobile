@@ -3,6 +3,7 @@ import { AppShell } from './AppShell';
 import { ConfirmProvider } from './providers/ConfirmProvider';
 import { DashboardProvider } from './providers/DashboardProvider';
 import { ToastProvider } from './providers/ToastProvider';
+import { ApiDocsPage } from '../pages/ApiDocsPage';
 import { DevicePage } from '../pages/DevicePage';
 import { HistoryPage } from '../pages/HistoryPage';
 import { LogsPage } from '../pages/LogsPage';
@@ -22,6 +23,7 @@ export function App() {
                 <Route path="/device" element={<DevicePage />} />
                 <Route path="/history" element={<HistoryPage />} />
                 <Route path="/logs" element={<LogsPage />} />
+                <Route path="/api-docs" element={<ApiDocsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/overview" replace />} />
               </Routes>

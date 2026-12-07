@@ -203,6 +203,13 @@ export interface RotateResponse {
   rotation: RotationInfo;
 }
 
+export interface TokenInfo {
+  ok: true;
+  token: string;
+  rotate_url: string;
+  rotate_url_with_token: string;
+}
+
 export interface CheckResponse {
   ok: true;
   status: StatusResponse;

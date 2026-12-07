@@ -67,7 +67,7 @@ export function SettingsPage() {
   const limitRef = useRef<HTMLInputElement | null>(null);
 
   const app = status?.app;
-  const version = app?.version || '2.0.0';
+  const version = app?.version || '2.1.0';
   const dashboardUrl = app?.dashboard_url || window.location.origin;
   const proxyUrl = app?.proxy_url || '—';
   const dataDir = app?.data_dir || '—';
@@ -455,66 +455,38 @@ export function SettingsPage() {
         </div>
       </Card>
 
-      <div className="grid-2">
-        <Card render={<article />} aria-labelledby="api-title">
-          <CardHeader>
-            <div>
-              <p className="eyebrow">{t('settings.apiEyebrow')}</p>
-              <CardTitle render={<h2 />} id="api-title">
-                {t('settings.apiTitle')}
-              </CardTitle>
-            </div>
-          </CardHeader>
-          <dl className="endpoint-list">
-            <div>
-              <dt>
-                <code>GET /api/status</code>
-              </dt>
-              <dd>{t('settings.apiStatusDescription')}</dd>
-            </div>
-            <div>
-              <dt>
-                <code>POST /api/rotate</code>
-              </dt>
-              <dd>{t('settings.apiRotateDescription')}</dd>
-            </div>
-          </dl>
-          <p className="meta-text">{t('settings.apiNote')}</p>
-        </Card>
-
-        <Card render={<article />} aria-labelledby="about-title">
-          <CardHeader>
-            <div>
-              <p className="eyebrow">{t('settings.aboutEyebrow')}</p>
-              <CardTitle render={<h2 />} id="about-title">
-                {t('settings.aboutTitle')}
-              </CardTitle>
-            </div>
-            <CardAction>
-              <Badge tone="neutral" label="Demo" hidden={!app?.demo} />
-            </CardAction>
-          </CardHeader>
-          <dl className="detail-list detail-list-compact">
-            <div>
-              <dt>{t('settings.version')}</dt>
-              <dd>{version}</dd>
-            </div>
-            <div>
-              <dt>{t('settings.dashboard')}</dt>
-              <dd className="mono">{dashboardUrl}</dd>
-            </div>
-            <div>
-              <dt>{t('settings.proxy')}</dt>
-              <dd className="mono">{proxyUrl}</dd>
-            </div>
-            <div>
-              <dt>{t('settings.dataDir')}</dt>
-              <dd className="mono break-all">{dataDir}</dd>
-            </div>
-          </dl>
-          <p className="meta-text">{t('settings.aboutNote')}</p>
-        </Card>
-      </div>
+      <Card render={<article />} aria-labelledby="about-title">
+        <CardHeader>
+          <div>
+            <p className="eyebrow">{t('settings.aboutEyebrow')}</p>
+            <CardTitle render={<h2 />} id="about-title">
+              {t('settings.aboutTitle')}
+            </CardTitle>
+          </div>
+          <CardAction>
+            <Badge tone="neutral" label="Demo" hidden={!app?.demo} />
+          </CardAction>
+        </CardHeader>
+        <dl className="detail-list detail-list-compact">
+          <div>
+            <dt>{t('settings.version')}</dt>
+            <dd>{version}</dd>
+          </div>
+          <div>
+            <dt>{t('settings.dashboard')}</dt>
+            <dd className="mono">{dashboardUrl}</dd>
+          </div>
+          <div>
+            <dt>{t('settings.proxy')}</dt>
+            <dd className="mono">{proxyUrl}</dd>
+          </div>
+          <div>
+            <dt>{t('settings.dataDir')}</dt>
+            <dd className="mono break-all">{dataDir}</dd>
+          </div>
+        </dl>
+        <p className="meta-text">{t('settings.aboutNote')}</p>
+      </Card>
     </section>
   );
 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import threading
 from datetime import date
 from pathlib import Path
@@ -17,6 +18,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "rotate_method": "airplane",
     "daily_data_limit_gb": 4.0,
     "language": "en",
+    "api_token": "",
 }
 
 ROTATE_METHODS = ("airplane", "data")
@@ -24,6 +26,33 @@ LANGUAGES = ("en", "vi")
 MIN_INTERVAL_MIN = 2
 MAX_INTERVAL_MIN = 1440
 MAX_HISTORY = 100
+API_TOKEN_BYTES = 16
+API_TOKEN_HEX_LEN = API_TOKEN_BYTES * 2
+
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+
+
+def generate_api_token() -> str:
+    """Return a fresh random token as lowercase hex (API_TOKEN_HEX_LEN chars)."""
+    return secrets.token_hex(API_TOKEN_BYTES)
+
+
+def sanitize_api_token(value: Any) -> str:
+    """Return ``value`` when it is a well-formed token, otherwise an empty string.
+
+    A corrupted or hand-edited ``settings.json`` must never take the rest of the
+    settings down with it, so anything unexpected degrades to "no token yet".
+    """
+    if not isinstance(value, str) or len(value) != API_TOKEN_HEX_LEN:
+        return ""
+    if not all(char in _HEX_DIGITS for char in value):
+        return ""
+    return value
+
+
+def public_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """Return a shallow copy of ``settings`` without the rotate API token."""
+    return {key: value for key, value in settings.items() if key != "api_token"}
 
 
 def _atomic_write(path: Path, payload: Any) -> None:
@@ -48,6 +77,9 @@ def _read_json(path: Path, fallback: Any) -> Any:
 def validate_settings(
     payload: dict[str, Any], base: dict[str, Any], lang: str = "en"
 ) -> dict[str, Any]:
+    # The rotate API token is managed exclusively by the service lifecycle, so a
+    # client can never write it through the settings endpoint.
+    payload = {key: value for key, value in payload.items() if key != "api_token"}
     candidate = dict(base)
     if "auto_rotate_enabled" in payload:
         value = payload["auto_rotate_enabled"]
@@ -106,14 +138,24 @@ class SettingsStore:
         data = _read_json(self.path, {})
         if not isinstance(data, dict):
             data = {}
+        # Pop the token before validation so a bad token degrades to "" instead
+        # of raising and collapsing every other field back to its default.
+        raw_token = data.pop("api_token", "")
         try:
-            return validate_settings(data, DEFAULT_SETTINGS)
+            merged = validate_settings(data, DEFAULT_SETTINGS)
         except ValueError:
-            return dict(DEFAULT_SETTINGS)
+            merged = dict(DEFAULT_SETTINGS)
+        merged["api_token"] = sanitize_api_token(raw_token)
+        return merged
 
     def save(self, settings: dict[str, Any]) -> None:
+        raw_token = settings.get("api_token", "")
         with self._lock:
-            _atomic_write(self.path, validate_settings(settings, DEFAULT_SETTINGS))
+            payload = validate_settings(settings, DEFAULT_SETTINGS)
+            # validate_settings drops the token on purpose; the store is the one
+            # place allowed to write it back to disk.
+            payload["api_token"] = sanitize_api_token(raw_token)
+            _atomic_write(self.path, payload)
 
 
 class HistoryStore:

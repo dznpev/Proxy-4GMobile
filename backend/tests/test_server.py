@@ -8,11 +8,14 @@ import re
 import socket
 import struct
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import redirect_stderr
 from http.client import HTTPConnection
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -54,13 +57,17 @@ class DashboardServerTests(unittest.TestCase):
         *,
         method: str = "GET",
         payload: dict | None = None,
+        headers: dict[str, str] | None = None,
+        port: int | None = None,
     ) -> tuple[int, dict[str, str], bytes]:
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
-        headers = {"Content-Type": "application/json"} if data else {}
+        merged = dict(headers or {})
+        if data:
+            merged.setdefault("Content-Type", "application/json")
         request = Request(
-            f"http://127.0.0.1:{self.port}{path}",
+            f"http://127.0.0.1:{port or self.port}{path}",
             data=data,
-            headers=headers,
+            headers=merged,
             method=method,
         )
         try:
@@ -78,9 +85,28 @@ class DashboardServerTests(unittest.TestCase):
         *,
         method: str = "GET",
         payload: dict | None = None,
+        headers: dict[str, str] | None = None,
+        port: int | None = None,
     ) -> tuple[int, dict]:
-        status, _, body = self.request(path, method=method, payload=payload)
+        status, _, body = self.request(
+            path, method=method, payload=payload, headers=headers, port=port
+        )
         return status, json.loads(body)
+
+    def settle_rotation(self, timeout: float = 10.0) -> dict:
+        """Wait for the shared service's in-flight rotation, if any, to finish.
+
+        The class shares one service across tests, so a rotation started by an
+        earlier test can still be running and make the next one answer 409.
+        """
+        deadline = time.time() + timeout
+        _, current = self.json_request("/api/status")
+        rotation = current["rotation"]
+        while time.time() < deadline and rotation["running"]:
+            time.sleep(0.05)
+            _, current = self.json_request("/api/status")
+            rotation = current["rotation"]
+        return rotation
 
     def raw_socket(self) -> socket.socket:
         """Open a raw TCP connection to the dashboard."""
@@ -125,6 +151,22 @@ class DashboardServerTests(unittest.TestCase):
         self.assertNotIn("unsafe-inline", csp)
         self.assertEqual(headers["X-Frame-Options"], "DENY")
         self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+
+    def test_token_created_on_start_and_not_in_status(self) -> None:
+        token = self.service.api_token
+        self.assertRegex(token, r"^[0-9a-f]{32}$")
+
+        _, status = self.json_request("/api/status")
+        self.assertNotIn("api_token", status["settings"])
+
+        _, settings = self.json_request("/api/settings")
+        self.assertNotIn("api_token", settings["settings"])
+
+    def test_regenerate_api_token_replaces_token(self) -> None:
+        before = self.service.api_token
+        payload = self.service.regenerate_api_token()
+        self.assertNotEqual(payload["token"], before)
+        self.assertEqual(self.service.api_token, payload["token"])
 
     def test_status_payload_contract(self) -> None:
         status, payload = self.json_request("/api/status")
@@ -210,6 +252,20 @@ class DashboardServerTests(unittest.TestCase):
         status, payload = self.json_request("/api/rotate", method="PATCH", payload={})
         self.assertEqual(status, 404)
         self.assertEqual(payload["error"]["code"], "not_found")
+
+    def test_settings_patch_cannot_overwrite_api_token(self) -> None:
+        """The settings route must never accept a client-supplied rotate token."""
+        before = self.service.api_token
+        status, payload = self.json_request(
+            "/api/settings", method="PATCH", payload={"api_token": "deadbeef"}
+        )
+        self.assertEqual(status, 200)
+        self.assertNotIn("api_token", payload["settings"])
+        self.assertEqual(self.service.api_token, before)
+
+        status, settings = self.json_request("/api/settings")
+        self.assertEqual(status, 200)
+        self.assertNotIn("api_token", settings["settings"])
 
     def test_patch_with_body_keeps_connection_in_sync(self) -> None:
         body = json.dumps({"unexpected": True})
@@ -375,6 +431,63 @@ class DashboardServerTests(unittest.TestCase):
         self.assertFalse(server_module._is_client_disconnect(RuntimeError()))
         self.assertFalse(server_module._is_client_disconnect(ValueError()))
 
+    def test_loopback_helper_handles_mapped_ipv4(self) -> None:
+        from backend.mobile_proxy.server import _is_loopback
+
+        def handler(host: str):
+            return SimpleNamespace(client_address=(host, 1234))
+
+        self.assertTrue(_is_loopback(handler("127.0.0.1")))
+        self.assertTrue(_is_loopback(handler("127.0.0.53")))
+        self.assertTrue(_is_loopback(handler("::1")))
+        self.assertTrue(_is_loopback(handler("::ffff:127.0.0.1")))
+        self.assertFalse(_is_loopback(handler("10.0.0.5")))
+        self.assertFalse(_is_loopback(handler("not-an-ip")))
+
+    def test_request_token_precedence_and_state(self) -> None:
+        from backend.mobile_proxy.server import _DashboardHandler
+
+        def extract(headers: dict[str, str] | None = None, path: str = "/api/rotate"):
+            return _DashboardHandler._request_token(
+                SimpleNamespace(headers=headers or {}, path=path)
+            )
+
+        self.assertEqual(extract({"Authorization": "Bearer abc"}), "abc")
+        self.assertEqual(extract({"Authorization": "bearer   abc  "}), "abc")
+        self.assertEqual(
+            extract({"Authorization": "BeArEr abc", "X-Api-Token": "ignored"}), "abc"
+        )
+        # A non-Bearer Authorization header must fall through, not crash.
+        self.assertEqual(
+            extract({"Authorization": "Basic zzz", "X-Api-Token": "hdr"}), "hdr"
+        )
+        self.assertEqual(extract({"Authorization": "Bearer"}), None)
+        self.assertEqual(extract({"X-Api-Token": " hdr "}), "hdr")
+        self.assertEqual(extract(path="/api/rotate?token=q"), "q")
+        self.assertEqual(
+            extract({"Authorization": "Basic zzz"}, "/api/rotate?token=q"), "q"
+        )
+        self.assertEqual(
+            extract({"X-Api-Token": "hdr"}, "/api/rotate?token=q"), "hdr"
+        )
+        self.assertIsNone(extract())
+
+        def state(token: str, provided: str | None) -> str:
+            request = SimpleNamespace(
+                service=SimpleNamespace(api_token=token),
+                headers={"X-Api-Token": provided} if provided else {},
+                path="/api/rotate",
+            )
+            request._request_token = lambda: _DashboardHandler._request_token(request)
+            return _DashboardHandler._token_state(request)
+
+        self.assertEqual(state("secret", "secret"), "ok")
+        self.assertEqual(state("secret", "wrong"), "invalid")
+        self.assertEqual(state("secret", None), "missing")
+        # A service with no token store must never authenticate anything.
+        self.assertEqual(state("", ""), "missing")
+        self.assertEqual(state("", "anything"), "invalid")
+
     def test_stalled_request_body_does_not_print_traceback(self) -> None:
         """A client that stalls mid-body must not leave a traceback behind.
 
@@ -426,7 +539,7 @@ class DashboardServerTests(unittest.TestCase):
         original_send = server_module._DashboardHandler._send
         original_timeout = server_module._DashboardHandler.timeout
 
-        def raising_send(self, status, content_type, body, *, cache):
+        def raising_send(self, status, content_type, body, *, cache, extra_headers=None):
             raise TimeoutError("simulated write timeout")
 
         server_module._DashboardHandler._send = raising_send
@@ -448,9 +561,10 @@ class DashboardServerTests(unittest.TestCase):
         )
 
     def test_rotation_endpoint_and_history(self) -> None:
-        status, payload = self.json_request("/api/rotate", method="POST", payload={})
+        self.json_request("/api/history/clear", method="POST", payload={})
+        token = self.service.api_token
+        status, payload = self.json_request(f"/api/rotate?token={token}&wait=0")
         self.assertEqual(status, 202)
-        self.assertTrue(payload["ok"])
         self.assertTrue(payload["rotation"]["running"])
 
         deadline = time.time() + 10
@@ -469,6 +583,348 @@ class DashboardServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(history["items"]), 1)
         self.assertEqual(history["items"][0]["status"], "success")
+
+    def test_rotate_get_returns_new_ip_text(self) -> None:
+        self.settle_rotation()
+        token = self.service.api_token
+        status, headers, body = self.request(f"/api/rotate?token={token}")
+        self.assertEqual(status, 200)
+        self.assertIn("text/plain", headers["Content-Type"])
+        decoded = body.decode("utf-8")
+        # Exactly one trailing newline and no other: ``curl`` output is the IP.
+        self.assertTrue(decoded.endswith("\n"), decoded)
+        self.assertEqual(decoded.count("\n"), 1, decoded)
+        self.assertEqual(decoded, decoded.strip() + "\n")
+        # The demo backend always lands on a different IP than the one it held
+        # before the rotation, so the header must say so - not merely exist.
+        self.assertEqual(headers["X-Ip-Changed"], "true")
+
+    def test_rotate_get_wait_zero_returns_202(self) -> None:
+        self.settle_rotation()
+        token = self.service.api_token
+        status, payload = self.json_request(f"/api/rotate?token={token}&wait=0")
+        self.assertEqual(status, 202)
+        self.assertTrue(payload["rotation"]["running"])
+        self.settle_rotation()
+
+    def test_rotate_get_json_format(self) -> None:
+        self.settle_rotation()
+        token = self.service.api_token
+        status, headers, body = self.request(f"/api/rotate?token={token}&format=json")
+        payload = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["ip"])
+        self.assertIs(payload["changed"], True)
+        self.assertEqual(headers["X-Ip-Changed"], "true")
+        self.assertEqual(payload["rotation"]["status"], "success")
+
+    def test_rotate_requires_token(self) -> None:
+        status, headers, body = self.request("/api/rotate")
+        self.assertEqual(status, 401)
+        self.assertEqual(headers["WWW-Authenticate"], "Bearer")
+        self.assertIn("token required", body.decode("utf-8"))
+
+    def test_rotate_rejects_invalid_token(self) -> None:
+        status, _, body = self.request("/api/rotate?token=deadbeef")
+        self.assertEqual(status, 401)
+        self.assertIn("invalid token", body.decode("utf-8"))
+
+    def test_rotate_accepts_bearer_header(self) -> None:
+        self.settle_rotation()
+        token = self.service.api_token
+        status, _, _ = self.request(
+            "/api/rotate", headers={"Authorization": f"Bearer {token}"}
+        )
+        self.assertEqual(status, 200)
+
+    def test_rotate_accepts_x_api_token_header(self) -> None:
+        self.settle_rotation()
+        status, _, _ = self.request(
+            "/api/rotate", headers={"X-Api-Token": self.service.api_token}
+        )
+        self.assertEqual(status, 200)
+
+    def test_post_rotate_is_gone(self) -> None:
+        status, headers, _ = self.request("/api/rotate", method="POST", payload={})
+        self.assertEqual(status, 405)
+        self.assertEqual(headers["Allow"], "GET")
+
+    def test_rotate_without_device_returns_409_text(self) -> None:
+        service = MobileProxyService(
+            AppConfig(
+                proxy_port=0,
+                control_port=0,
+                data_dir=Path(self.temporary.name),
+                demo=True,
+            ),
+            demo=True,
+            echo_logs=False,
+            time_scale=0.01,
+        )
+        server = DashboardServer(service, self.config)
+        service.device["connected"] = False
+        server.start()
+        try:
+            status, headers, body = self.request(
+                f"/api/rotate?token={service.api_token}", port=server.port
+            )
+            self.assertEqual(status, 409)
+            self.assertIn(b"error:", body)
+            self.assertNotIn("X-Ip-Changed", headers)
+        finally:
+            server.stop()
+            service.stop()
+
+    def test_rotate_failure_returns_502_text_without_header(self) -> None:
+        """A rotation the backend reports as failed must not look like a success.
+
+        The checker is the seam the service already exposes for injection, so
+        forcing a failure needs no mocking of ``_run_rotation``: every verify
+        attempt raises and the second one escalates to a failed rotation.
+        """
+        from backend.mobile_proxy.network import NetworkError
+
+        class FailingChecker:
+            def check(self, proxy_port: int):
+                raise NetworkError("verify failed")
+
+        service = MobileProxyService(
+            AppConfig(
+                proxy_port=0,
+                control_port=0,
+                data_dir=Path(self.temporary.name),
+                demo=True,
+            ),
+            demo=True,
+            checker=FailingChecker(),
+            echo_logs=False,
+            time_scale=0.01,
+        )
+        server = DashboardServer(service, self.config)
+        service.start()
+        server.start()
+        try:
+            status, headers, body = self.request(
+                f"/api/rotate?token={service.api_token}", port=server.port
+            )
+            self.assertEqual(status, 502)
+            # Pinned exactly: a doubled prefix would read
+            # "error: rotation failed: rotation failed: verify failed".
+            self.assertEqual(body, b"error: rotation failed: verify failed\n")
+            self.assertNotIn("X-Ip-Changed", headers)
+        finally:
+            server.stop()
+            service.stop()
+
+    def test_rotate_timeout_returns_504_text_without_header(self) -> None:
+        """A rotation still running at the wait deadline must answer 504."""
+        service = MobileProxyService(
+            AppConfig(
+                proxy_port=0,
+                control_port=0,
+                data_dir=Path(self.temporary.name),
+                demo=True,
+            ),
+            demo=True,
+            echo_logs=False,
+            time_scale=0.05,
+        )
+        server = DashboardServer(service, self.config)
+        service.start()
+        server.start()
+        try:
+            # A real rotation takes ~0.3 s at this scale, so a 10 ms wait is
+            # guaranteed to expire while the thread is still alive.
+            with patch("backend.mobile_proxy.server.ROTATE_WAIT_TIMEOUT", 0.01):
+                status, headers, body = self.request(
+                    f"/api/rotate?token={service.api_token}", port=server.port
+                )
+            self.assertEqual(status, 504)
+            self.assertIn("error: rotation timed out", body.decode("utf-8"))
+            self.assertNotIn("X-Ip-Changed", headers)
+        finally:
+            server.stop()
+            service.stop()
+
+    def test_rotate_unchanged_ip_reports_false(self) -> None:
+        """A rotation that lands on the same IP must say ``false``, not just exist."""
+        from backend.mobile_proxy.network import NetworkInfo
+
+        class StaticChecker:
+            def check(self, proxy_port: int) -> NetworkInfo:
+                return NetworkInfo(
+                    ip="203.0.113.7",
+                    isp="Test ISP",
+                    city="Test City",
+                    region="Test Region",
+                    country="Testland",
+                    latency_ms=10,
+                    checked_at=time.time(),
+                )
+
+        service = MobileProxyService(
+            AppConfig(
+                proxy_port=0,
+                control_port=0,
+                data_dir=Path(self.temporary.name),
+                demo=True,
+            ),
+            demo=True,
+            checker=StaticChecker(),
+            echo_logs=False,
+            time_scale=0.01,
+        )
+        server = DashboardServer(service, self.config)
+        service.start()
+        server.start()
+        try:
+            # Startup already recorded 203.0.113.7 as the current IP, so the
+            # rotation verifies the same address and reports no change.
+            status, headers, body = self.request(
+                f"/api/rotate?token={service.api_token}&format=json",
+                port=server.port,
+            )
+            payload = json.loads(body)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["X-Ip-Changed"], "false")
+            self.assertIs(payload["changed"], False)
+            self.assertEqual(payload["ip"], "203.0.113.7")
+        finally:
+            server.stop()
+            service.stop()
+
+    def test_rotate_busy_returns_409_without_header(self) -> None:
+        """A second rotate while one is in flight must answer 409 and no header."""
+        from backend.mobile_proxy.network import NetworkInfo
+
+        class BlockingChecker:
+            """Static IP; holds the rotation's verification check until released."""
+
+            def __init__(self) -> None:
+                self.hold = threading.Event()
+                self.entered = threading.Event()
+                self.release = threading.Event()
+
+            def check(self, proxy_port: int) -> NetworkInfo:
+                if self.hold.is_set():
+                    self.entered.set()
+                    self.release.wait(timeout=10)
+                return NetworkInfo(
+                    ip="203.0.113.9",
+                    isp="Test ISP",
+                    city="Test City",
+                    region="Test Region",
+                    country="Testland",
+                    latency_ms=10,
+                    checked_at=time.time(),
+                )
+
+        checker = BlockingChecker()
+        service = MobileProxyService(
+            AppConfig(
+                proxy_port=0,
+                control_port=0,
+                data_dir=Path(self.temporary.name),
+                demo=True,
+            ),
+            demo=True,
+            checker=checker,
+            echo_logs=False,
+            time_scale=0.01,
+        )
+        server = DashboardServer(service, self.config)
+        service.start()
+        server.start()
+        first: dict = {}
+
+        def rotate_once() -> None:
+            first["status"], first["headers"], first["body"] = self.request(
+                f"/api/rotate?token={service.api_token}&format=json",
+                port=server.port,
+            )
+
+        checker.hold.set()
+        worker = threading.Thread(target=rotate_once, daemon=True)
+        try:
+            worker.start()
+            deadline = time.time() + 10
+            while time.time() < deadline and not service.rotation["running"]:
+                time.sleep(0.01)
+            self.assertTrue(service.rotation["running"], "rotation never started")
+            self.assertTrue(
+                checker.entered.wait(timeout=10),
+                "rotation never reached the verification check",
+            )
+
+            status, headers, body = self.request(
+                f"/api/rotate?token={service.api_token}&format=json",
+                port=server.port,
+            )
+            self.assertEqual(status, 409)
+            self.assertNotIn("X-Ip-Changed", headers)
+            self.assertEqual(json.loads(body)["error"]["code"], "busy")
+        finally:
+            checker.release.set()
+            worker.join(timeout=10)
+            service.wait_for_rotation(timeout=10)
+            server.stop()
+            service.stop()
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(first.get("status"), 200)
+
+    def test_token_endpoint_returns_token(self) -> None:
+        status, payload = self.json_request("/api/token")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["token"], self.service.api_token)
+        self.assertTrue(
+            payload["rotate_url_with_token"].endswith(
+                f"?token={self.service.api_token}"
+            )
+        )
+        self.assertTrue(payload["rotate_url"].endswith("/api/rotate"))
+
+    def test_token_endpoint_rejects_non_loopback(self) -> None:
+        from backend.mobile_proxy.server import _is_loopback
+
+        self.assertFalse(_is_loopback(SimpleNamespace(client_address=("10.0.0.5", 1))))
+
+    def test_token_routes_reject_non_loopback(self) -> None:
+        """Both token routes must answer 403 and never leak the token."""
+        with patch("backend.mobile_proxy.server._is_loopback", return_value=False):
+            status, payload = self.json_request("/api/token")
+            self.assertEqual(status, 403)
+            self.assertNotIn("token", payload)
+
+            status, payload = self.json_request(
+                "/api/token/regenerate", method="POST", payload={}
+            )
+            self.assertEqual(status, 403)
+            self.assertNotIn("token", payload)
+
+        # The patch is gone, so the same route answers with a token again.
+        status, payload = self.json_request("/api/token")
+        self.assertEqual(status, 200)
+        self.assertIn("token", payload)
+
+    def test_regenerate_endpoint_refreshes_token(self) -> None:
+        old = self.service.api_token
+        status, payload = self.json_request(
+            "/api/token/regenerate", method="POST", payload={}
+        )
+        self.assertEqual(status, 200)
+        self.assertNotEqual(payload["token"], old)
+        self.assertEqual(self.service.api_token, payload["token"])
+        status, _, _ = self.request(f"/api/rotate?token={old}")
+        self.assertEqual(status, 401)
+
+    def test_api_trigger_recorded_in_history(self) -> None:
+        self.settle_rotation()
+        token = self.service.api_token
+        status, _ = self.json_request(f"/api/rotate?token={token}&format=json")
+        self.assertEqual(status, 200)
+        _, history = self.json_request("/api/history")
+        self.assertEqual(history["items"][0]["trigger"], "api")
 
     def test_logs_endpoint(self) -> None:
         status, logs = self.json_request("/api/logs?after=0&limit=10")

@@ -157,6 +157,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "settings.method_data": "mobile data on/off",
         "settings.method_changed": "Rotation method: {method}.",
         "settings.language_changed": "Language changed to {language}.",
+        "settings.api_token_created": "Rotate API token created.",
+        "settings.api_token_regenerated": (
+            "Rotate API token regenerated. Older tokens no longer work."
+        ),
         "auto_rotate.failed": "Could not rotate the IP automatically: {error}",
         "auto_rotate.schedule_error": (
             "Automatic rotation schedule error: {error}"
@@ -212,6 +216,15 @@ MESSAGES: dict[str, dict[str, str]] = {
         "api.invalid_json": "Invalid JSON body.",
         "api.not_found": "API endpoint not found.",
         "api.page_not_found": "Page not found.",
+        "api.token_required": "A rotate API token is required.",
+        "api.invalid_token": "Invalid rotate API token.",
+        "api.loopback_only": (
+            "This endpoint is only available from the local machine."
+        ),
+        "api.rotate_timeout": (
+            "The rotation is still running. Check /api/status for the result."
+        ),
+        "api.method_not_allowed": "Use GET for this endpoint.",
     },
     "vi": {
         # Application lifecycle
@@ -357,6 +370,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "settings.method_data": "bật/tắt dữ liệu di động",
         "settings.method_changed": "Phương thức xoay: {method}.",
         "settings.language_changed": "Đã đổi ngôn ngữ sang {language}.",
+        "settings.api_token_created": "Đã tạo token API xoay IP.",
+        "settings.api_token_regenerated": (
+            "Đã tạo lại token API xoay IP. Token cũ không còn dùng được."
+        ),
         "auto_rotate.failed": "Không thể xoay IP tự động: {error}",
         "auto_rotate.schedule_error": "Lỗi lịch xoay tự động: {error}",
         # Data usage and logs
@@ -408,6 +425,13 @@ MESSAGES: dict[str, dict[str, str]] = {
         "api.invalid_json": "JSON không hợp lệ.",
         "api.not_found": "Không tìm thấy API.",
         "api.page_not_found": "Không tìm thấy trang.",
+        "api.token_required": "Cần token API để xoay IP.",
+        "api.invalid_token": "Token API không hợp lệ.",
+        "api.loopback_only": "Đường dẫn này chỉ dùng được từ máy cục bộ.",
+        "api.rotate_timeout": (
+            "Tiến trình xoay vẫn đang chạy. Kiểm tra /api/status để lấy kết quả."
+        ),
+        "api.method_not_allowed": "Hãy dùng GET cho đường dẫn này.",
     },
 }
 
