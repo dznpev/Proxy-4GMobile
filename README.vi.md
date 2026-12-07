@@ -219,7 +219,8 @@ Khi chạy tương tác (không có `--headless`):
 | **Thiết bị** | Serial, model, phiên bản Android, kiến trúc, trạng thái root, ADB, daemon, forward cổng, pin và nhiệt độ, kết nối lại và khởi động lại daemon. |
 | **Lịch sử IP** | Bảng đầy đủ các lần xoay với bộ lọc thành công/thất bại, thời gian, IP cũ/mới, nhà mạng, vị trí, thời lượng và thao tác xóa lịch sử. |
 | **Nhật ký** | 500 dòng nhật ký gần nhất với bộ lọc mức độ, tìm kiếm, tự cuộn và xóa nhật ký. |
-| **Cài đặt** | Tự động xoay, chu kỳ, phương thức xoay, giới hạn dung lượng 4G hàng ngày, ngôn ngữ hiển thị, thông tin API và thư mục dữ liệu. |
+| **Cài đặt** | Tự động xoay, chu kỳ, phương thức xoay, giới hạn dung lượng 4G hàng ngày, ngôn ngữ hiển thị và thư mục dữ liệu. |
+| **API** (`#/api-docs`) | Bảng token, tài liệu endpoint, mã lỗi và ví dụ curl. |
 
 ### Hình ảnh trực quan
 
@@ -227,7 +228,7 @@ Khi chạy tương tác (không có `--headless`):
 | :---: | :---: |
 | <img src="assets/screenshots/device.png" alt="Trang Thiết bị" width="450"> | <img src="assets/screenshots/history.png" alt="Trang Lịch sử IP" width="450"> |
 
-Giao diện dùng hash routing (`#/overview`, `#/device`, `#/history`, `#/logs`, `#/settings`) nên hoạt động khi phục vụ từ bản build tĩnh cục bộ.
+Giao diện dùng hash routing (`#/overview`, `#/device`, `#/history`, `#/logs`, `#/settings`, `#/api-docs`) nên hoạt động khi phục vụ từ bản build tĩnh cục bộ.
 
 ### Chuyển ngôn ngữ
 
@@ -235,7 +236,7 @@ Dùng nút cờ trên topbar (hoặc menu thao tác nhanh trên mobile) để ch
 
 ## REST API
 
-Dashboard và API mặc định lắng nghe trên `127.0.0.1:8081`. **Không có xác thực**; hãy giữ cổng này trên loopback hoặc đặt sau reverse proxy tin cậy.
+Dashboard và API mặc định lắng nghe trên `127.0.0.1:8081`. Endpoint xoay IP yêu cầu API token; các endpoint API khác vẫn mở trên địa chỉ bind đã cấu hình. Xem [Bảo mật](#bảo-mật) để biết nơi lưu token và giới hạn truy cập.
 
 | Phương thức | Đường dẫn | Mô tả |
 | --- | --- | --- |
@@ -244,7 +245,9 @@ Dashboard và API mặc định lắng nghe trên `127.0.0.1:8081`. **Không có
 | `GET` | `/api/history` | Lịch sử xoay và thống kê tổng hợp. |
 | `GET` | `/api/settings` | Cài đặt hiện tại và các giá trị hợp lệ. |
 | `GET` | `/api/health` | Kiểm tra nhanh tên ứng dụng, phiên bản và cờ demo. |
-| `POST` | `/api/rotate` | Bắt đầu xoay IP. Trả `202` ngay. |
+| `GET` | `/api/rotate?token=…` | Bắt đầu xoay IP. Xác thực theo thứ tự `Authorization: Bearer`, `X-Api-Token`, rồi `?token=`. Mặc định trả IP mới dạng văn bản; `format=json` trả `{ip, changed, rotation}`. `wait=1` chờ tối đa 60 giây; `wait=0` trả `202`. Phản hồi thành công `200` có `X-Ip-Changed: true|false`; thiếu token trả `401 error: token required` kèm `WWW-Authenticate: Bearer`, token sai trả `401 error: invalid token`, đang bận trả `409`. Quá thời gian trả `504` với body `error: rotation timed out`; xoay thất bại trả `502` với body `error: rotation failed: <detail>`. `POST /api/rotate` trả `405` kèm `Allow: GET`. |
+| `GET` | `/api/token` | Trả API token; chỉ cho phép loopback và không cần token. |
+| `POST` | `/api/token/regenerate` | Tạo lại API token; chỉ cho phép loopback và không cần token. |
 | `POST` | `/api/check` | Kiểm tra lại kết nối và IP công khai qua proxy. |
 | `POST` / `PATCH` | `/api/settings` | Cập nhật cài đặt. Chấp nhận object cài đặt một phần. |
 | `POST` | `/api/history/clear` | Xóa lịch sử xoay. |
@@ -254,14 +257,16 @@ Dashboard và API mặc định lắng nghe trên `127.0.0.1:8081`. **Không có
 | `POST` | `/api/device/battery/charge` | Bật hoặc tạm dừng sạc: `{"enabled": true}`. |
 | `POST` | `/api/proxy/restart` | Khởi động lại daemon proxy. Trả `202`. |
 
+`GET /api/token` và `POST /api/token/regenerate` trả `403` nếu gọi từ địa chỉ không phải loopback.
+
 Ví dụ:
 
 ```bash
 # Trạng thái hiện tại
 curl http://127.0.0.1:8081/api/status
 
-# Xoay IP
-curl -X POST http://127.0.0.1:8081/api/rotate
+# Xoay IP (thay bằng token hiển thị trong trang API)
+curl "http://127.0.0.1:8081/api/rotate?token=<YOUR_TOKEN>"
 
 # Chuyển dashboard và nhật ký mới sang tiếng Việt
 curl -X PATCH http://127.0.0.1:8081/api/settings \
@@ -290,7 +295,7 @@ Dữ liệu chạy mặc định nằm trong `data/` và được loại khỏi 
 
 | File | Nội dung |
 | --- | --- |
-| `data/settings.json` | `auto_rotate_enabled`, `auto_rotate_interval_min` (2–1440), `rotate_method` (`airplane` hoặc `data`), `daily_data_limit_gb` (0–1000; `0` là không giới hạn), `language` (`en` hoặc `vi`). |
+| `data/settings.json` | `api_token` (API token gồm 32 ký tự hex), `auto_rotate_enabled`, `auto_rotate_interval_min` (2–1440), `rotate_method` (`airplane` hoặc `data`), `daily_data_limit_gb` (0–1000; `0` là không giới hạn), `language` (`en` hoặc `vi`). |
 | `data/history.json` | Tối đa 100 bản ghi xoay, mới nhất trước. |
 | `data/usage.json` | Bộ đếm lưu lượng di động theo ngày (RX, TX, tổng byte). |
 
@@ -323,7 +328,8 @@ frontend/
   src/main.tsx                 # Khởi tạo React
   src/app/                     # Router, shell, provider, hook
   src/components/              # Layout và component UI dùng chung
-  src/pages/                   # Năm trang dashboard
+  src/pages/                   # Các trang dashboard
+    ApiDocsPage.tsx             # Bảng API token và tài liệu endpoint
   src/locales/en.ts            # Danh mục tiếng Anh (nguồn chuẩn)
   src/locales/vi.ts            # Danh mục tiếng Việt, kiểu dựa trên en.ts
   src/api/                     # Client API và kiểu TypeScript
@@ -406,8 +412,8 @@ npm run build
 
 ## Bảo mật
 
-- Dashboard có thể điều khiển điện thoại và **không có đăng nhập**. Mặc định chỉ bind `127.0.0.1`.
-- Nếu dùng `--host 0.0.0.0`, chỉ làm trong mạng tin cậy và bổ sung xác thực hoặc reverse proxy phía trước.
+- Endpoint xoay IP yêu cầu API token được lưu trong `data/settings.json`. Token được tạo ở lần khởi chạy đầu tiên; `GET /api/token` chỉ cho phép loopback. Token bị loại khỏi phản hồi `/api/status` và `/api/settings`.
+- Các endpoint API khác vẫn mở trên địa chỉ bind đã cấu hình. URL không được ghi vào nhật ký. Dashboard mặc định bind `127.0.0.1`; nếu dùng `--host 0.0.0.0`, hãy dùng mạng tin cậy và đặt xác thực hoặc reverse proxy phía trước dashboard.
 - Server gửi Content Security Policy nghiêm ngặt, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` và các header tăng cường bảo mật khác.
 - Không commit thư mục `data/`: thư mục này có thể chứa lịch sử IP, thông tin nhà mạng và cấu hình cá nhân.
 - Proxy không có xác thực riêng. Chỉ bind loopback và tránh mở ra Internet.

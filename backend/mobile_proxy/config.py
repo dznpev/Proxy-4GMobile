@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 APP_NAME = "4G Mobile Proxy"
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BACKEND_DIR.parent
@@ -27,8 +27,8 @@ class AppConfig:
     """Frozen application configuration.
 
     Values come from CLI flags first, then environment variables, then the
-    defaults below. The control server binds to loopback by default because it
-    exposes device-control actions without authentication.
+    defaults below. The control server binds to loopback by default because most
+    API endpoints do not require authentication.
     """
 
     proxy_port: int = 8080

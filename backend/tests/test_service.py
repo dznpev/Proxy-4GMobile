@@ -163,7 +163,7 @@ class DemoServiceTests(unittest.TestCase):
         self.assertTrue(status["device"]["daemon_running"])
         self.assertEqual(status["network"]["state"], "online")
         self.assertIsNotNone(status["network"]["ip"])
-        self.assertEqual(status["app"]["version"], "2.0.0")
+        self.assertEqual(status["app"]["version"], "2.1.0")
         self.assertEqual(status["app"]["data_dir"], self.temporary.name)
         self.assertIn("server_time", status)
         self.assertIn("history", status)

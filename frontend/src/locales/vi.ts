@@ -564,11 +564,6 @@ const vi: typeof en = {
     resetDescription:
       'Xóa số liệu nhận/gửi đã ghi nhận trong ngày về 0 (hữu ích khi bạn vừa gia hạn gói mới).',
     resetToday: 'Đặt lại hôm nay',
-    apiEyebrow: 'Tích hợp',
-    apiTitle: 'API cục bộ',
-    apiStatusDescription: 'Toàn bộ trạng thái dashboard.',
-    apiRotateDescription: 'Bắt đầu xoay IP, trả về ngay.',
-    apiNote: 'API chỉ lắng nghe trên loopback và không yêu cầu xác thực.',
     aboutEyebrow: 'Hệ thống',
     aboutTitle: 'Về ứng dụng',
     version: 'Phiên bản',

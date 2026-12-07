@@ -45,7 +45,7 @@ The dashboard and backend logs are fully bilingual (English and Vietnamese), wit
 - **Rotating HTTP proxy.** Supports plain HTTP and HTTPS via `CONNECT`, with a resolver on the phone so DNS lookups use the mobile network.
 - **Manual or scheduled rotation.** Rotate on demand, or automatically every 2–1440 minutes using airplane mode or a mobile-data toggle.
 - **Live network monitoring.** Public IP, ISP, city/region/country, latency, and step-by-step rotation progress.
-- **Modern local dashboard.** Five responsive pages built with React 19, TypeScript, Vite 7, and Tailwind CSS v4.
+- **Modern local dashboard.** Six responsive pages built with React 19, TypeScript, Vite 7, and Tailwind CSS v4.
 - **English and Vietnamese UI.** A flag-based language switcher in the topbar (and mobile quick actions) persists the choice in `settings.json`. Backend event logs are localized too.
 - **4G data usage tracking.** Reads traffic counters from the phone, accumulates daily usage, and warns when a configurable daily limit is reached.
 - **Battery and thermal protection.** Shows battery level, temperature, health, voltage, and charging state. Pauses charging automatically at critical temperatures (root enables hardware cutoff).
@@ -219,7 +219,8 @@ When running interactively (without `--headless`):
 | **Device** | Serial, model, Android version, ABI, root status, ADB state, daemon state, port forwarding, battery and temperature controls, reconnect, and daemon restart. |
 | **IP History** | Full rotation table with success/failure filters, timestamps, old/new IPs, ISP, location, duration, and clear-history action. |
 | **Logs** | The latest 500 log lines with severity filters, search, auto-scroll, and clear action. |
-| **Settings** | Automatic rotation, interval, rotation method, daily data limit, display language, API endpoints, and data directory. |
+| **Settings** | Automatic rotation, interval, rotation method, daily data limit, display language, and data directory. |
+| **API** (`#/api-docs`) | Token panel, endpoint reference, error codes, and curl examples. |
 
 ### Screenshots
 
@@ -227,7 +228,7 @@ When running interactively (without `--headless`):
 | :---: | :---: |
 | <img src="assets/screenshots/device.png" alt="Device Page" width="450"> | <img src="assets/screenshots/history.png" alt="IP History Page" width="450"> |
 
-The interface uses hash routing (`#/overview`, `#/device`, `#/history`, `#/logs`, `#/settings`), so it works when served from a local static build.
+The interface uses hash routing (`#/overview`, `#/device`, `#/history`, `#/logs`, `#/settings`, `#/api-docs`), so it works when served from a local static build.
 
 ### Language Switching
 
@@ -235,7 +236,7 @@ Use the flag button in the topbar (or the mobile quick-actions popover) to switc
 
 ## REST API
 
-The dashboard and API listen on `127.0.0.1:8081` by default. There is **no authentication**; keep the port on loopback or place it behind a trusted reverse proxy.
+The dashboard and API listen on `127.0.0.1:8081` by default. The rotate endpoint requires the API token; other API endpoints remain open on the configured bind address. See [Security](#security) for token storage and access details.
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -244,7 +245,9 @@ The dashboard and API listen on `127.0.0.1:8081` by default. There is **no authe
 | `GET` | `/api/history` | Rotation history and aggregate statistics. |
 | `GET` | `/api/settings` | Current settings and valid option values. |
 | `GET` | `/api/health` | Lightweight health check with app name, version, and demo flag. |
-| `POST` | `/api/rotate` | Start an IP rotation. Returns `202` immediately. |
+| `GET` | `/api/rotate?token=…` | Start an IP rotation. Authenticate with `Authorization: Bearer`, `X-Api-Token`, or `?token=` (in that precedence order). Returns the new IP as plain text by default; `format=json` returns `{ip, changed, rotation}`. `wait=1` waits up to 60 seconds; `wait=0` returns `202`. Successful `200` responses include `X-Ip-Changed: true|false`; missing token returns `401 error: token required` with `WWW-Authenticate: Bearer`, wrong token returns `401 error: invalid token`, and busy returns `409`. Timeout returns `504` with body `error: rotation timed out`; rotation failure returns `502` with body `error: rotation failed: <detail>`. `POST /api/rotate` returns `405` with `Allow: GET`. |
+| `GET` | `/api/token` | Return the API token; loopback-only and requires no token. |
+| `POST` | `/api/token/regenerate` | Regenerate the API token; loopback-only and requires no token. |
 | `POST` | `/api/check` | Re-check connectivity and the public IP through the proxy. |
 | `POST` / `PATCH` | `/api/settings` | Update settings. Accepts a partial settings object. |
 | `POST` | `/api/history/clear` | Clear rotation history. |
@@ -254,14 +257,16 @@ The dashboard and API listen on `127.0.0.1:8081` by default. There is **no authe
 | `POST` | `/api/device/battery/charge` | Enable or pause charging: `{"enabled": true}`. |
 | `POST` | `/api/proxy/restart` | Restart the proxy daemon. Returns `202`. |
 
+`GET /api/token` and `POST /api/token/regenerate` return `403` when called from a non-loopback address.
+
 Examples:
 
 ```bash
 # Current state
 curl http://127.0.0.1:8081/api/status
 
-# Rotate the IP
-curl -X POST http://127.0.0.1:8081/api/rotate
+# Rotate the IP (replace with the token shown in the API page)
+curl "http://127.0.0.1:8081/api/rotate?token=<YOUR_TOKEN>"
 
 # Switch the dashboard and new logs to Vietnamese
 curl -X PATCH http://127.0.0.1:8081/api/settings \
@@ -290,7 +295,7 @@ Runtime data lives in `data/` by default and is excluded from Git.
 
 | File | Contents |
 | --- | --- |
-| `data/settings.json` | `auto_rotate_enabled`, `auto_rotate_interval_min` (2–1440), `rotate_method` (`airplane` or `data`), `daily_data_limit_gb` (0–1000; `0` means unlimited), `language` (`en` or `vi`). |
+| `data/settings.json` | `api_token` (32-hex API token), `auto_rotate_enabled`, `auto_rotate_interval_min` (2–1440), `rotate_method` (`airplane` or `data`), `daily_data_limit_gb` (0–1000; `0` means unlimited), `language` (`en` or `vi`). |
 | `data/history.json` | Up to 100 rotation records, newest first. |
 | `data/usage.json` | Daily cellular traffic counters (RX, TX, total bytes). |
 
@@ -323,7 +328,8 @@ frontend/
   src/main.tsx                 # React bootstrap
   src/app/                     # Router, shell, providers, hooks
   src/components/              # Layout and shared UI components
-  src/pages/                   # Five dashboard pages
+  src/pages/                   # Dashboard pages
+    ApiDocsPage.tsx             # API token panel and endpoint reference
   src/locales/en.ts            # English translation catalog (source of truth)
   src/locales/vi.ts            # Vietnamese catalog, typed against en.ts
   src/api/                     # API client and TypeScript types
@@ -406,8 +412,8 @@ npm run build
 
 ## Security
 
-- The dashboard can control the phone and **has no login**. It binds to `127.0.0.1` by default.
-- If you use `--host 0.0.0.0`, do so only on a trusted network and add authentication or a reverse proxy in front of it.
+- The rotate endpoint requires the API token, stored in `data/settings.json`. The token is minted on first start; `GET /api/token` is loopback-only. Token values are stripped from `/api/status` and `/api/settings` responses.
+- Other API endpoints remain open on the configured bind address. URLs are not logged. The dashboard binds to `127.0.0.1` by default; if you use `--host 0.0.0.0`, use a trusted network and add authentication or a reverse proxy in front of the dashboard.
 - The server sends a strict Content Security Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and other hardening headers.
 - Do not commit `data/`: it can contain IP history, carrier details, and personal configuration.
 - The proxy has no authentication of its own. Bind it to loopback and avoid exposing it to the Internet.

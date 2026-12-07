@@ -566,11 +566,6 @@ const en = {
     resetDescription:
       'Sets the received/sent values recorded today back to 0 (useful after renewing your plan).',
     resetToday: 'Reset today',
-    apiEyebrow: 'Integration',
-    apiTitle: 'Local API',
-    apiStatusDescription: 'Full dashboard status.',
-    apiRotateDescription: 'Starts an IP rotation and returns immediately.',
-    apiNote: 'The API only listens on loopback and requires no authentication.',
     aboutEyebrow: 'System',
     aboutTitle: 'About the app',
     version: 'Version',
