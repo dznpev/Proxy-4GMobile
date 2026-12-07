@@ -695,7 +695,7 @@ export function OverviewPage() {
             <div>
               <p className="eyebrow">{t('device.batteryEyebrow')}</p>
               <CardTitle render={<h2 />} id="battery-summary-title">
-                {t('overview.batteryTitle')}
+                {t('device.batteryTitle')}
               </CardTitle>
             </div>
             <CardAction>
