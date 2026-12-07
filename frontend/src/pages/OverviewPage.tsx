@@ -23,6 +23,7 @@ import {
 import { Progress } from '../components/ui/progress';
 import { HistoryRows } from '../components/data/HistoryRows';
 import { LogList } from '../components/data/LogList';
+import { TokenRow } from '../components/TokenRow';
 import { useDashboard } from '../app/providers/DashboardProvider';
 import { useI18n } from '../app/providers/I18nProvider';
 import { useCopy } from '../app/hooks/useCopy';
@@ -108,6 +109,8 @@ export function OverviewPage() {
     checking,
     reconnecting,
     autoPending,
+    token,
+    tokenAvailable,
     startRotation,
     checkConnection,
     reconnectDevice,
@@ -172,22 +175,6 @@ export function OverviewPage() {
     checked = t('status.network.offline');
   }
 
-  let ipHint = t('status.network.noConnection');
-  if (rotating) ipHint = t('status.network.waitingIp');
-  else if (checkingNetwork) ipHint = t('status.network.checkingShort');
-  else if (onlineNetwork && network?.checked_at) {
-    ipHint = t('common.updatedRelative', {
-      relative: formatRelative(network.checked_at, now),
-    });
-  } else if (network?.state === 'error') ipHint = t('status.network.error');
-
-  let ispHint = t('common.unknown');
-  if (network?.country) {
-    ispHint = [network.country, network.region].filter(Boolean).join(' · ');
-  } else if (onlineNetwork) {
-    ispHint = t('status.network.connected');
-  }
-
   const uptime = Number(stats?.session_uptime_sec) || 0;
   let uptimeHint = t('overview.uptimeDisconnected');
   if (device?.since) {
@@ -244,9 +231,6 @@ export function OverviewPage() {
   }
 
   const autoEnabled = Boolean(auto?.enabled ?? status?.settings?.auto_rotate_enabled ?? false);
-  const autoInterval = Number(
-    auto?.interval_min ?? status?.settings?.auto_rotate_interval_min ?? 30,
-  );
   const autoNextAt = auto?.next_at ?? null;
   const deviceConnected = Boolean(device?.connected);
 
@@ -417,10 +401,22 @@ export function OverviewPage() {
               </CardTitle>
             </div>
             <CardAction>
-              <Badge
-                tone={autoEnabled ? 'success' : 'neutral'}
-                label={autoEnabled ? t('overview.autoOn') : t('overview.autoOff')}
-              />
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="switch-row">
+                  <div>
+                    <p className="switch-label" id="auto-toggle-label">
+                      {t('settings.autoLabel')}
+                    </p>
+                    <p className="meta-text">{autoNextInline}</p>
+                  </div>
+                  <Switch
+                    checked={autoChecked}
+                    disabled={autoBusy}
+                    aria-labelledby="auto-toggle-label"
+                    onCheckedChange={(checked) => void handleAutoToggle(checked)}
+                  />
+                </div>
+              </div>
             </CardAction>
           </CardHeader>
 
@@ -459,8 +455,8 @@ export function OverviewPage() {
             <span className="meta-text">{autoNextSummary}</span>
             <Button
               loading={rotatePending}
-              disabled={!canRotate}
-              title={rotateDisabledReason}
+              disabled={!canRotate || !tokenAvailable}
+              title={!tokenAvailable ? t('apiDocs.cardDisabled') : rotateDisabledReason}
               onClick={() => void startRotation()}
             >
               {rotatePending ? null : <Icon name="refresh" />}
@@ -473,27 +469,11 @@ export function OverviewPage() {
       <div className="stat-grid">
         <Card render={<article />} className="px-5 py-4">
           <div className="stat-head">
-            <span className="stat-label">{t('overview.currentIp')}</span>
-            <Icon name="wifi" />
+            <span className="stat-label">{t('overview.rotationsToday')}</span>
+            <Icon name="refresh" />
           </div>
-          <p className="stat-value mono">{ip}</p>
-          <p className="stat-hint">{ipHint}</p>
-        </Card>
-        <Card render={<article />} className="px-5 py-4">
-          <div className="stat-head">
-            <span className="stat-label">{t('overview.isp')}</span>
-            <Icon name="signal" />
-          </div>
-          <p className="stat-value">{isp}</p>
-          <p className="stat-hint">{ispHint}</p>
-        </Card>
-        <Card render={<article />} className="px-5 py-4">
-          <div className="stat-head">
-            <span className="stat-label">{t('overview.sessionUptime')}</span>
-            <Icon name="clock" />
-          </div>
-          <p className="stat-value">{device?.since ? formatDuration(uptime) : '—'}</p>
-          <p className="stat-hint">{uptimeHint}</p>
+          <p className="stat-value">{Number(stats?.today) || 0}</p>
+          <p className="stat-hint">{t('common.rotations', { count: total })}</p>
         </Card>
         <Card render={<article />} className="px-5 py-4">
           <div className="stat-head">
@@ -505,6 +485,26 @@ export function OverviewPage() {
             {total
               ? t('common.successCount', { success, total })
               : t('overview.noData')}
+          </p>
+        </Card>
+        <Card render={<article />} className="px-5 py-4">
+          <div className="stat-head">
+            <span className="stat-label">{t('overview.sessionUptime')}</span>
+            <Icon name="clock" />
+          </div>
+          <p className="stat-value">{device?.since ? formatDuration(uptime) : '—'}</p>
+          <p className="stat-hint">{uptimeHint}</p>
+        </Card>
+        <Card render={<article />} className="px-5 py-4">
+          <div className="stat-head">
+            <span className="stat-label">{t('overview.dataUsedToday')}</span>
+            <Icon name="signal" />
+          </div>
+          <p className="stat-value">{formatBytes(dataUsage?.today_total_bytes)}</p>
+          <p className="stat-hint">
+            {dataUsage?.daily_limit_gb && dataUsage.daily_limit_gb > 0
+              ? t('overview.dataUsageLimit', { limit: dataUsage.daily_limit_gb })
+              : t('common.used')}
           </p>
         </Card>
       </div>
@@ -532,32 +532,6 @@ export function OverviewPage() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <p className="device-name">{device?.model || t('overview.noDevice')}</p>
-                {device?.battery && (
-                  <Badge
-                    size="sm"
-                    tone={
-                      device.battery.warning_level === 'danger'
-                        ? 'danger'
-                        : device.battery.warning_level === 'warning'
-                          ? 'warning'
-                          : 'neutral'
-                    }
-                    label={`${device.battery.temperature != null ? `${device.battery.temperature}°C` : '—'}${
-                      device.battery.warning_level === 'danger'
-                        ? ` ${t('status.battery.overheating')}`
-                        : device.battery.warning_level === 'warning'
-                          ? ` ${t('status.battery.warm')}`
-                          : ''
-                    }`}
-                    icon={
-                      device.battery.warning_level === 'danger'
-                        ? 'flame'
-                        : device.battery.warning_level === 'warning'
-                          ? 'alert'
-                          : 'battery'
-                    }
-                  />
-                )}
               </div>
               <p className="meta-text">{deviceSub}</p>
             </div>
@@ -585,38 +559,6 @@ export function OverviewPage() {
                     tone={device.rooted ? 'success' : 'neutral'}
                     label={device.rooted ? t('overview.rooted') : t('overview.notRooted')}
                   />
-                </dd>
-              </div>
-            )}
-            {device?.battery && (
-              <div>
-                <dt>{t('overview.batteryLevel')}</dt>
-                <dd className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-semibold">
-                    {device.battery.level != null ? `${device.battery.level}%` : '—'}
-                  </span>
-                  {device.battery.charging_disabled ? (
-                    <Badge
-                      size="sm"
-                      tone="warning"
-                      label={t('status.battery.chargingDisabled')}
-                      icon="alert"
-                    />
-                  ) : device.battery.status === 'charging' ? (
-                    <Badge
-                      size="sm"
-                      tone="neutral"
-                      label={t('status.battery.usbCharging')}
-                      icon="zap"
-                    />
-                  ) : device.battery.plugged === 'usb' ? (
-                    <Badge
-                      size="sm"
-                      tone="neutral"
-                      label={t('status.battery.usbPort')}
-                      icon="zap"
-                    />
-                  ) : null}
                 </dd>
               </div>
             )}
@@ -718,88 +660,106 @@ export function OverviewPage() {
             </Link>
           </CardFooter>
         </Card>
+      </div>
 
-        <Card render={<article />} aria-labelledby="auto-summary-title">
+      <div className="grid-2">
+        <Card render={<article />} aria-labelledby="rotate-api-title">
           <CardHeader>
             <div>
-              <p className="eyebrow">{t('overview.autoEyebrow')}</p>
-              <CardTitle render={<h2 />} id="auto-summary-title">
-                {t('overview.autoTitle')}
+              <p className="eyebrow">{t('apiDocs.page.eyebrow')}</p>
+              <CardTitle render={<h2 />} id="rotate-api-title">
+                {t('apiDocs.cardTitle')}
               </CardTitle>
             </div>
-            <CardAction>
-              <Badge
-                tone={autoEnabled ? 'success' : 'neutral'}
-                label={autoEnabled ? t('common.on') : t('common.off')}
-              />
-            </CardAction>
           </CardHeader>
 
-          <div className="switch-row">
-            <div>
-              <p className="switch-label" id="auto-toggle-label">
-                {t('overview.autoToggleLabel')}
-              </p>
-              <p className="meta-text" id="auto-toggle-help">
-                {t('overview.autoToggleHelp')}
-              </p>
-            </div>
-            <Switch
-              checked={autoChecked}
-              disabled={autoBusy}
-              aria-labelledby="auto-toggle-label"
-              aria-describedby="auto-toggle-help"
-              onCheckedChange={(checked) => void handleAutoToggle(checked)}
-            />
-          </div>
+          <TokenRow value={token} available={tokenAvailable} />
 
-          <dl className="compact-list">
-            <div>
-              <dt>{t('overview.interval')}</dt>
-              <dd>{t('common.minutesValue', { count: autoInterval })}</dd>
-            </div>
-            <div>
-              <dt>{t('overview.nextRun')}</dt>
-              <dd>{autoNextInline}</dd>
-            </div>
-          </dl>
+          <p className="meta-text mt-3">{t('apiDocs.cardNoteToken')}</p>
+          <p className="meta-text mt-1">{t('apiDocs.cardNoteText')}</p>
+          <p className="meta-text mt-1">{t('apiDocs.cardNoteJson')}</p>
 
           <CardFooter>
-            <Link className="text-link" to="/settings">
-              {t('overview.openSettings')}
+            <Link className="text-link" to="/api-docs?section=rotate">
+              {t('apiDocs.cardLink')} <Icon name="arrow-right" />
             </Link>
           </CardFooter>
         </Card>
 
-        <Card render={<article />} aria-labelledby="quickstart-title">
+        <Card render={<article />} aria-labelledby="battery-summary-title">
           <CardHeader>
             <div>
-              <p className="eyebrow">{t('overview.quickstartEyebrow')}</p>
-              <CardTitle render={<h2 />} id="quickstart-title">
-                {t('overview.quickstartTitle')}
+              <p className="eyebrow">{t('overview.deviceEyebrow')}</p>
+              <CardTitle render={<h2 />} id="battery-summary-title">
+                {t('overview.batteryTitle')}
               </CardTitle>
             </div>
+            <CardAction>
+              {device?.battery && (
+                <Badge
+                  size="sm"
+                  tone={
+                    device.battery.warning_level === 'danger'
+                      ? 'danger'
+                      : device.battery.warning_level === 'warning'
+                        ? 'warning'
+                        : 'neutral'
+                  }
+                  label={`${device.battery.temperature != null ? `${device.battery.temperature}°C` : '—'}${
+                    device.battery.warning_level === 'danger'
+                      ? ` ${t('status.battery.overheating')}`
+                      : device.battery.warning_level === 'warning'
+                        ? ` ${t('status.battery.warm')}`
+                        : ''
+                  }`}
+                  icon={
+                    device.battery.warning_level === 'danger'
+                      ? 'flame'
+                      : device.battery.warning_level === 'warning'
+                        ? 'alert'
+                        : 'battery'
+                  }
+                />
+              )}
+            </CardAction>
           </CardHeader>
-          <p className="meta-text">{t('overview.quickstartText')}</p>
-          <div className="code-block">
-            <code>curl -x http://127.0.0.1:8080 https://api.ipify.org</code>
-            <button
-              className="icon-btn"
-              type="button"
-              aria-label={t('actions.copyCurl')}
-              title={t('actions.copyCurlTitle')}
-              onClick={() =>
-                void copy('curl -x http://127.0.0.1:8080 https://api.ipify.org')
-              }
-            >
-              <Icon name="copy" />
-            </button>
-          </div>
-          <ul className="bullet-list">
-            <li>{t('overview.quickstartBulletLocal')}</li>
-            <li>{t('overview.quickstartBulletRotate')}</li>
-            <li>{t('overview.quickstartBulletApi')}</li>
-          </ul>
+
+          {device?.battery ? (
+            <dl className="compact-list">
+              <div>
+                <dt>{t('overview.batteryLevel')}</dt>
+                <dd className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-semibold">
+                    {device.battery.level != null ? `${device.battery.level}%` : '—'}
+                  </span>
+                  {device.battery.charging_disabled ? (
+                    <Badge
+                      size="sm"
+                      tone="warning"
+                      label={t('status.battery.chargingDisabled')}
+                      icon="alert"
+                    />
+                  ) : device.battery.status === 'charging' ? (
+                    <Badge
+                      size="sm"
+                      tone="neutral"
+                      label={t('status.battery.usbCharging')}
+                      icon="zap"
+                    />
+                  ) : device.battery.plugged === 'usb' ? (
+                    <Badge
+                      size="sm"
+                      tone="neutral"
+                      label={t('status.battery.usbPort')}
+                      icon="zap"
+                    />
+                  ) : null}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="meta-text">{t('overview.noBatteryInfo')}</p>
+          )}
         </Card>
       </div>
 
