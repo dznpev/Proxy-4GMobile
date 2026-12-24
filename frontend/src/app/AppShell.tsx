@@ -145,7 +145,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
         ) : null}
 
-        <div className="min-w-0" inert={isMobile && sidebarOpen}>
+        <div className="flex min-h-dvh min-w-0 flex-col" inert={isMobile && sidebarOpen}>
           <Topbar
             onMenuToggle={toggleSidebar}
             menuButtonRef={menuButtonRef}
@@ -155,13 +155,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <main
             id="main"
             ref={mainRef}
-            className="mx-auto w-full max-w-[1500px] px-8 pt-6 pb-10 max-[800px]:px-4 max-[800px]:pt-4 max-[800px]:pb-8 max-[520px]:px-2"
+            className="mx-auto flex w-full max-w-[1500px] flex-1 flex-col px-8 pt-6 pb-10 max-[800px]:px-4 max-[800px]:pt-4 max-[800px]:pb-8 max-[520px]:px-2"
             tabIndex={-1}
             aria-busy={busy}
           >
             <Banners />
             {children}
-            <footer className="flex items-center justify-between gap-4 pt-5 text-xs text-muted-foreground max-[640px]:flex-col max-[640px]:items-start max-[640px]:gap-1">
+            <footer className="mt-auto flex items-center justify-between gap-4 pt-5 text-xs text-muted-foreground max-[640px]:flex-col max-[640px]:items-start max-[640px]:gap-1">
               <span>{t('app.footerVersion', { version })}</span>
               <span>{t('app.footerPrivacy')}</span>
             </footer>
