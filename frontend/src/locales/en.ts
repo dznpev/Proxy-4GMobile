@@ -20,7 +20,7 @@ const en = {
     demo: 'Demo',
     localData: 'Data stays on this computer',
     documentTitle: '{title} · 4G Mobile Proxy',
-    footerVersion: '4G Mobile Proxy · {version}',
+    footerVersion: '4G Mobile Proxy - Version {version}',
     footerPrivacy: 'Local data · nothing is sent to a server',
   },
 
@@ -72,7 +72,6 @@ const en = {
     workspaceNav: 'Workspace',
     status: 'Service status',
     data_local: 'Data stays on this computer',
-    version_port: 'v{version} · port {port}',
     close: 'Close navigation',
     open: 'Open navigation',
     brandSubtitle: 'Dashboard',

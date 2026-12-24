@@ -41,17 +41,7 @@ export function Sidebar({
   const { t } = useI18n();
   const { pathname } = useLocation();
   const activeRoute = pathname.replace(/^\//, '') || 'overview';
-  const app = status?.app;
   const device = status?.device;
-  const version = app?.version || '2.1.0';
-
-  let port: string | number = app?.control_port ?? '—';
-  try {
-    const dashboardUrl = new URL(app?.dashboard_url || window.location.origin);
-    port = dashboardUrl.port || app?.control_port || '—';
-  } catch {
-    port = app?.control_port || '—';
-  }
 
   const summary =
     connection === 'offline'
@@ -179,9 +169,6 @@ export function Sidebar({
           />
           <span>{summary.label}</span>
         </div>
-        <p className="text-xs leading-normal text-(--text-on-dark-subtle)">
-          {t('sidebar.version_port', { version, port })}
-        </p>
         <p className="text-xs leading-normal text-(--text-on-dark-subtle)">
           {t('sidebar.data_local')}
         </p>

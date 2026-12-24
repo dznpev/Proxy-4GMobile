@@ -18,7 +18,7 @@ const vi: typeof en = {
     demo: 'Demo',
     localData: 'Dữ liệu lưu trên máy tính',
     documentTitle: '{title} · 4G Mobile Proxy',
-    footerVersion: '4G Mobile Proxy · {version}',
+    footerVersion: '4G Mobile Proxy - Phiên bản {version}',
     footerPrivacy: 'Dữ liệu cục bộ · không gửi lên máy chủ',
   },
 
@@ -70,7 +70,6 @@ const vi: typeof en = {
     workspaceNav: 'Không gian làm việc',
     status: 'Trạng thái dịch vụ',
     data_local: 'Dữ liệu lưu trên máy tính',
-    version_port: 'v{version} · cổng {port}',
     close: 'Đóng điều hướng',
     open: 'Mở điều hướng',
     brandSubtitle: 'Bảng điều khiển',
