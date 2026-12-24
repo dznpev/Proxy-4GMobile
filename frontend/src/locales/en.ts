@@ -632,6 +632,8 @@ const en = {
       errorsTitle: 'Error codes',
       errorsDescription:
         'API errors are JSON. Rotate errors are the exception: plain text unless format=json is set.',
+      colCode: 'Code',
+      colMeaning: 'Meaning',
       errTokenRequired: 'No token was sent.',
       errInvalidToken: 'The token does not match.',
       errForbidden: 'This endpoint is loopback only.',

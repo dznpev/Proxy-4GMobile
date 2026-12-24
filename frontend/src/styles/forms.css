@@ -222,28 +222,6 @@
   line-height: 1.55;
 }
 
-.endpoint-list > div {
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border-default);
-}
-
-.endpoint-list > div:last-child {
-  border-bottom: 0;
-}
-
-.endpoint-list dt code {
-  color: var(--text-primary);
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-}
-
-.endpoint-list dd {
-  margin-top: 1px;
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-  line-height: 1.55;
-}
-
 /* -- Inline alerts -------------------------------------------------------- */
 .inline-alert {
   margin-top: var(--space-10);

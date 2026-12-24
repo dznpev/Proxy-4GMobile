@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import type { Tone } from '../api/types';
 import { Icon } from '../components/Icon';
 import { TokenRow } from '../components/TokenRow';
 import { ApiDocsToc } from '../components/api-docs/ApiDocsToc';
+import { MethodBadge } from '../components/api-docs/MethodBadge';
+import { Badge } from '../components/ui/Badge';
 import { Card, CardHeader, CardTitle } from '../components/ui/card';
 import {
   Table,
@@ -137,20 +140,22 @@ function resolveSectionId(value: string | null): SectionId | null {
 }
 
 interface ErrorCode {
+  status: string;
   code: string;
   descriptionKey: string;
+  tone: Tone;
 }
 
 /** API error codes, all pinned by backend tests; 403/405 belong to the token routes. */
 const ERROR_CODES: ErrorCode[] = [
-  { code: '401 token_required', descriptionKey: 'apiDocs.errors.errTokenRequired' },
-  { code: '401 invalid_token', descriptionKey: 'apiDocs.errors.errInvalidToken' },
-  { code: '403 forbidden', descriptionKey: 'apiDocs.errors.errForbidden' },
-  { code: '409 busy', descriptionKey: 'apiDocs.errors.errBusy' },
-  { code: '409 not_connected', descriptionKey: 'apiDocs.errors.errNotConnected' },
-  { code: '502 upstream_error', descriptionKey: 'apiDocs.errors.errUpstream' },
-  { code: '504 rotate_timeout', descriptionKey: 'apiDocs.errors.errTimeout' },
-  { code: '405 method_not_allowed', descriptionKey: 'apiDocs.errors.errMethod' },
+  { status: '401', code: 'token_required', descriptionKey: 'apiDocs.errors.errTokenRequired', tone: 'danger' },
+  { status: '401', code: 'invalid_token', descriptionKey: 'apiDocs.errors.errInvalidToken', tone: 'danger' },
+  { status: '403', code: 'forbidden', descriptionKey: 'apiDocs.errors.errForbidden', tone: 'danger' },
+  { status: '409', code: 'busy', descriptionKey: 'apiDocs.errors.errBusy', tone: 'warning' },
+  { status: '409', code: 'not_connected', descriptionKey: 'apiDocs.errors.errNotConnected', tone: 'warning' },
+  { status: '502', code: 'upstream_error', descriptionKey: 'apiDocs.errors.errUpstream', tone: 'danger' },
+  { status: '504', code: 'rotate_timeout', descriptionKey: 'apiDocs.errors.errTimeout', tone: 'danger' },
+  { status: '405', code: 'method_not_allowed', descriptionKey: 'apiDocs.errors.errMethod', tone: 'warning' },
 ];
 
 const EXAMPLE_LABELS = [
@@ -346,8 +351,8 @@ export function ApiDocsPage() {
                   </TableRow>
                   {group.rows.map((row) => (
                     <TableRow key={`${row.method} ${row.path}`}>
-                      <TableCell className="text-xs font-semibold">
-                        {row.method}
+                      <TableCell>
+                        <MethodBadge method={row.method} />
                       </TableCell>
                       <TableCell>
                         <code className="text-xs">{row.path}</code>
@@ -357,12 +362,11 @@ export function ApiDocsPage() {
                       </TableCell>
                       <TableCell className="text-center">
                         {row.token ? (
-                          <>
-                            <span aria-hidden="true">✓</span>
+                          <Badge tone="neutral" size="sm" icon="check">
                             <span className="visually-hidden">
                               {t('apiDocs.endpoints.colToken')}
                             </span>
-                          </>
+                          </Badge>
                         ) : null}
                       </TableCell>
                     </TableRow>
@@ -374,48 +378,64 @@ export function ApiDocsPage() {
 
           <DocsCard id="errors" titleKey="apiDocs.errors.errorsTitle">
             <p className="meta-text">{t('apiDocs.errors.errorsDescription')}</p>
-            <dl className="endpoint-list">
-              {ERROR_CODES.map((item) => (
-                <div key={item.code}>
-                  <dt>
-                    <code>{item.code}</code>
-                  </dt>
-                  <dd>{t(item.descriptionKey)}</dd>
-            </div>
-          ))}
-        </dl>
-      </DocsCard>
+            <Table className="min-w-[320px] max-[640px]:min-w-0">
+              <TableCaption className="visually-hidden">
+                {t('apiDocs.errors.errorsTitle')}
+              </TableCaption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">{t('apiDocs.errors.colCode')}</TableHead>
+                  <TableHead scope="col">{t('apiDocs.errors.colMeaning')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {ERROR_CODES.map((item) => (
+                  <TableRow key={`${item.status} ${item.code}`}>
+                    <TableCell>
+                      <Badge tone={item.tone} size="sm" className="font-mono">
+                        {item.status}
+                      </Badge>
+                      <code className="ml-2 text-xs">{item.code}</code>
+                    </TableCell>
+                    <TableCell className="min-w-[220px] whitespace-normal">
+                      {t(item.descriptionKey)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </DocsCard>
 
-      <DocsCard id="examples" titleKey="apiDocs.examples.examplesTitle">
-        {examples.map((command, index) => (
-          <div key={command} className="mb-3 last:mb-0">
-            <p className="meta-text mb-1">{t(EXAMPLE_LABELS[index])}</p>
-            <div className="code-block mt-0">
-              <code>{command}</code>
-              <button
-                className="icon-btn"
-                type="button"
-                aria-label={t('apiDocs.token.copy')}
-                title={t('apiDocs.token.copy')}
-                onClick={() => void copy(command, t('apiDocs.token.copied'))}
-              >
-                <Icon name="copy" />
-              </button>
-            </div>
-          </div>
-        ))}
-        <p className="meta-text mt-3">
-          {t('apiDocs.examples.exampleDocs', { path: '/api/token' })}
-        </p>
-      </DocsCard>
+          <DocsCard id="examples" titleKey="apiDocs.examples.examplesTitle">
+            {examples.map((command, index) => (
+              <div key={command} className="mb-3 last:mb-0">
+                <p className="meta-text mb-1">{t(EXAMPLE_LABELS[index])}</p>
+                <div className="code-block mt-0">
+                  <code>{command}</code>
+                  <button
+                    className="icon-btn"
+                    type="button"
+                    aria-label={t('apiDocs.token.copy')}
+                    title={t('apiDocs.token.copy')}
+                    onClick={() => void copy(command, t('apiDocs.token.copied'))}
+                  >
+                    <Icon name="copy" />
+                  </button>
+                </div>
+              </div>
+            ))}
+            <p className="meta-text mt-3">
+              {t('apiDocs.examples.exampleDocs', { path: '/api/token' })}
+            </p>
+          </DocsCard>
 
-      <DocsCard id="security" titleKey="apiDocs.security.securityTitle">
-        <ul className="bullet-list mt-0">
-          <li>{t('apiDocs.security.securityToken')}</li>
-          <li>{t('apiDocs.security.securityLoopback')}</li>
-          <li>{t('apiDocs.security.securityLogs')}</li>
-        </ul>
-      </DocsCard>
+          <DocsCard id="security" titleKey="apiDocs.security.securityTitle">
+            <ul className="bullet-list mt-0">
+              <li>{t('apiDocs.security.securityToken')}</li>
+              <li>{t('apiDocs.security.securityLoopback')}</li>
+              <li>{t('apiDocs.security.securityLogs')}</li>
+            </ul>
+          </DocsCard>
         </div>
       </div>
     </section>

@@ -630,6 +630,8 @@ const vi: typeof en = {
       errorsTitle: 'Mã lỗi',
       errorsDescription:
         'Lỗi API trả về JSON. Lỗi xoay là ngoại lệ: văn bản thuần, trừ khi đặt format=json.',
+      colCode: 'Mã',
+      colMeaning: 'Ý nghĩa',
       errTokenRequired: 'Chưa gửi token.',
       errInvalidToken: 'Token không khớp.',
       errForbidden: 'Endpoint này chỉ chấp nhận loopback.',
