@@ -386,32 +386,32 @@ export function DevicePage() {
             <p>{t('device.callout')}</p>
           </div>
         </Card>
-      </div>
 
-      <Card render={<article />} aria-labelledby="troubleshoot-title">
-        <CardHeader>
-          <div>
-            <p className="eyebrow">{t('device.troubleshootEyebrow')}</p>
-            <CardTitle render={<h2 />} id="troubleshoot-title">
-              {t('device.troubleshootTitle')}
-            </CardTitle>
+        <Card render={<article />} aria-labelledby="troubleshoot-title">
+          <CardHeader>
+            <div>
+              <p className="eyebrow">{t('device.troubleshootEyebrow')}</p>
+              <CardTitle render={<h2 />} id="troubleshoot-title">
+                {t('device.troubleshootTitle')}
+              </CardTitle>
+            </div>
+          </CardHeader>
+          <div className="grid grid-cols-1 gap-6 text-grid min-[801px]:max-[1120px]:grid-cols-3">
+            <div>
+              <h3>{t('device.noDeviceTitle')}</h3>
+              <p>{t('device.noDeviceBody')}</p>
+            </div>
+            <div>
+              <h3>{t('device.daemonTitle')}</h3>
+              <p>{t('device.daemonBody')}</p>
+            </div>
+            <div>
+              <h3>{t('device.internetTitle')}</h3>
+              <p>{t('device.internetBody')}</p>
+            </div>
           </div>
-        </CardHeader>
-        <div className="grid-3 text-grid">
-          <div>
-            <h3>{t('device.noDeviceTitle')}</h3>
-            <p>{t('device.noDeviceBody')}</p>
-          </div>
-          <div>
-            <h3>{t('device.daemonTitle')}</h3>
-            <p>{t('device.daemonBody')}</p>
-          </div>
-          <div>
-            <h3>{t('device.internetTitle')}</h3>
-            <p>{t('device.internetBody')}</p>
-          </div>
-        </div>
-      </Card>
+        </Card>
+      </div>
     </section>
   );
 }
