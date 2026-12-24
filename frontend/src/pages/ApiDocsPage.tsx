@@ -237,6 +237,23 @@ export function ApiDocsPage() {
   // end (where the bottom fallback would otherwise select Security) keeps the
   // clicked item highlighted and in sync with ?section=.
   const pinnedSection = useRef<SectionId | null>(requested ?? null);
+  /** Viewport top the pinned section should rest at, and layout height it was measured at. */
+  const pinnedTop = useRef<number | null>(null);
+  const pinnedHeight = useRef<number | null>(null);
+
+  const pinSection = (id: SectionId) => {
+    pinnedSection.current = id;
+    pinnedTop.current = null;
+    const element = document.getElementById(id);
+    const height = document.documentElement.scrollHeight;
+    pinnedHeight.current = height;
+    if (!element) return;
+    const margin = Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
+    const absTop = element.getBoundingClientRect().top + window.scrollY;
+    const max = Math.max(0, height - window.innerHeight);
+    const targetY = Math.min(max, Math.max(0, absTop - margin));
+    pinnedTop.current = absTop - targetY;
+  };
 
   const scrollToSection = (id: string, smooth = true) => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -248,7 +265,7 @@ export function ApiDocsPage() {
 
   const handleSelect = (id: string) => {
     const target = id as SectionId;
-    pinnedSection.current = target;
+    pinSection(target);
     setActiveId(target);
     scrollToSection(id);
     if (requested !== id) {
@@ -260,13 +277,15 @@ export function ApiDocsPage() {
   useEffect(() => {
     if (!section) {
       pinnedSection.current = null;
+      pinnedTop.current = null;
+      pinnedHeight.current = null;
       return;
     }
     // The Overview card links to ?section=rotate, but the token card owns the
     // `token` id; resolveSectionId maps the friendly alias.
     const target = resolveSectionId(section);
     if (!target) return;
-    pinnedSection.current = target;
+    pinSection(target);
     setActiveId(target);
     if (skipEffectScroll.current) {
       skipEffectScroll.current = false;
@@ -281,6 +300,7 @@ export function ApiDocsPage() {
 
   useEffect(() => {
     let frame: number | null = null;
+    let settleTimer: number | null = null;
     const updateActive = () => {
       frame = null;
       if (pinnedSection.current) return;
@@ -300,32 +320,80 @@ export function ApiDocsPage() {
       }
       setActiveId(next);
     };
+    /**
+     * User scrolls that do not fire wheel/key events (scrollbar drag, Tab focus
+     * scrolling, find-in-page) still move the page away from the pinned target.
+     * Once scrolling settles, drop the pin if the target no longer rests where
+     * the scroll left it. Layout growth (webfonts, async content) shifts the
+     * page too, so refresh the resting top instead of treating that as a scroll.
+     */
+    const settlePin = () => {
+      settleTimer = null;
+      const id = pinnedSection.current;
+      if (!id) return;
+      const element = document.getElementById(id);
+      if (!element) return;
+      const height = document.documentElement.scrollHeight;
+      const top = element.getBoundingClientRect().top;
+      if (pinnedHeight.current !== height) {
+        pinnedHeight.current = height;
+        pinnedTop.current = top;
+        return;
+      }
+      if (pinnedTop.current !== null && Math.abs(top - pinnedTop.current) > 2) {
+        pinnedSection.current = null;
+        pinnedTop.current = null;
+        pinnedHeight.current = null;
+        updateActive();
+      }
+    };
     const schedule = () => {
       if (frame === null) frame = window.requestAnimationFrame(updateActive);
+      if (pinnedSection.current) {
+        if (settleTimer !== null) window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(settlePin, 160);
+      }
     };
     const releasePin = () => {
       pinnedSection.current = null;
+      pinnedTop.current = null;
+      pinnedHeight.current = null;
     };
     const releasePinOnScrollKey = (event: KeyboardEvent) => {
       if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
         releasePin();
       }
     };
+    // Keep the resting baseline current when async content/webfonts resize the
+    // page while pinned and no scroll is in flight.
+    const layoutObserver =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            if (!pinnedSection.current || settleTimer !== null) return;
+            const height = document.documentElement.scrollHeight;
+            if (pinnedHeight.current === height) return;
+            const element = document.getElementById(pinnedSection.current);
+            if (!element) return;
+            pinnedHeight.current = height;
+            pinnedTop.current = element.getBoundingClientRect().top;
+          });
+    layoutObserver?.observe(document.documentElement);
     updateActive();
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
     window.addEventListener('wheel', releasePin, { passive: true });
     window.addEventListener('touchmove', releasePin, { passive: true });
-    window.addEventListener('pointerdown', releasePin, { passive: true });
     window.addEventListener('keydown', releasePinOnScrollKey);
     return () => {
+      layoutObserver?.disconnect();
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
       window.removeEventListener('wheel', releasePin);
       window.removeEventListener('touchmove', releasePin);
-      window.removeEventListener('pointerdown', releasePin);
       window.removeEventListener('keydown', releasePinOnScrollKey);
       if (frame !== null) window.cancelAnimationFrame(frame);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
     };
   }, []);
 

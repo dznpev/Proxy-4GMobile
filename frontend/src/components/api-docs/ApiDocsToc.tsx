@@ -15,6 +15,8 @@ interface ApiDocsTocProps {
 
 export function ApiDocsToc({ label, sections, activeId, onSelect }: ApiDocsTocProps) {
   const listRef = useRef<HTMLUListElement>(null);
+  // Labels change with the locale; chip widths change with them, so recenter.
+  const labelsKey = sections.map((section) => section.label).join('\n');
 
   useEffect(() => {
     let cancelled = false;
@@ -40,7 +42,7 @@ export function ApiDocsToc({ label, sections, activeId, onSelect }: ApiDocsTocPr
       window.cancelAnimationFrame(frame);
       window.removeEventListener('resize', centerActive);
     };
-  }, [activeId]);
+  }, [activeId, labelsKey]);
 
   return (
     <nav
