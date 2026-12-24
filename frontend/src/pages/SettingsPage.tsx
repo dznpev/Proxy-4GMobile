@@ -9,7 +9,6 @@ import {
   CardHeader,
   CardTitle,
 } from '../components/ui/card';
-import { FlagIcon } from '../components/ui/FlagIcon';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Radio, RadioGroup } from '../components/ui/radio-group';
@@ -20,7 +19,6 @@ import { useToast } from '../app/providers/ToastProvider';
 import { DEFAULT_SETTINGS, DEFAULT_SETTINGS_OPTIONS } from '../lib/constants';
 import { errorMessage } from '../lib/errors';
 import { formatClock } from '../lib/format';
-import { isLocale, translate } from '../lib/i18n';
 
 const MIN_INTERVAL = DEFAULT_SETTINGS_OPTIONS.min_interval_min;
 const MAX_INTERVAL = DEFAULT_SETTINGS_OPTIONS.max_interval_min;
@@ -52,7 +50,7 @@ function isSameForm(left: SettingsForm, right: SettingsForm): boolean {
 
 export function SettingsPage() {
   const { status, settings, now, saveSettings, resettingUsage, resetUsage } = useDashboard();
-  const { locale, setLocale, t } = useI18n();
+  const { t } = useI18n();
   const { showToast } = useToast();
   const [form, setForm] = useState<SettingsForm>(() =>
     toForm(settings ?? DEFAULT_SETTINGS),
@@ -170,14 +168,6 @@ export function SettingsPage() {
   const handleIntervalBlur = () => {
     if (!dirty) return;
     readForm();
-  };
-
-  const handleLanguageChange = (value: string) => {
-    if (!isLocale(value) || value === locale) return;
-    void setLocale(value);
-    // The toast is rendered after the locale switches, so translate it with the
-    // newly selected language instead of the current render's translator.
-    showToast('success', translate(value, 'settings.languageSaved'));
   };
 
   const badgeEnabled = Boolean(form.auto_rotate_enabled);
@@ -376,52 +366,6 @@ export function SettingsPage() {
           </CardFooter>
         </Card>
       </form>
-
-      <Card render={<article />} aria-labelledby="settings-language-title" className="mb-4">
-        <CardHeader>
-          <div>
-            <p className="eyebrow">{t('settings.languageEyebrow')}</p>
-            <CardTitle render={<h2 />} id="settings-language-title">
-              {t('settings.languageTitle')}
-            </CardTitle>
-          </div>
-        </CardHeader>
-        <div className="px-5 pb-5 pt-1">
-          <p className="meta-text mb-4">{t('settings.languageDescription')}</p>
-          <RadioGroup
-            className="flex flex-row flex-wrap items-center gap-3 sm:gap-4"
-            name="settings-language"
-            value={locale}
-            aria-labelledby="settings-language-title"
-            onValueChange={handleLanguageChange}
-          >
-            <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-2.5 rounded-lg border border-border px-4 py-2 transition-colors hover:bg-accent/60 has-[[data-checked]]:border-primary has-[[data-checked]]:bg-accent">
-              <Radio
-                value="en"
-                aria-labelledby="settings-language-en-label"
-              />
-              <span className="inline-flex items-center gap-2 text-sm font-medium">
-                <FlagIcon code="us" />
-                <span id="settings-language-en-label">
-                  {t('settings.languageEnglish')}
-                </span>
-              </span>
-            </label>
-            <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-2.5 rounded-lg border border-border px-4 py-2 transition-colors hover:bg-accent/60 has-[[data-checked]]:border-primary has-[[data-checked]]:bg-accent">
-              <Radio
-                value="vi"
-                aria-labelledby="settings-language-vi-label"
-              />
-              <span className="inline-flex items-center gap-2 text-sm font-medium">
-                <FlagIcon code="vn" />
-                <span id="settings-language-vi-label">
-                  {t('settings.languageVietnamese')}
-                </span>
-              </span>
-            </label>
-          </RadioGroup>
-        </div>
-      </Card>
 
       <Card render={<article />} aria-labelledby="settings-data-title" className="mb-4">
         <CardHeader>

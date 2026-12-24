@@ -570,12 +570,6 @@ const vi: typeof en = {
     proxy: 'Proxy',
     dataDir: 'Thư mục dữ liệu',
     aboutNote: 'Zero-app: daemon được đẩy tới /data/local/tmp, không cài APK.',
-    languageEyebrow: 'Giao diện',
-    languageTitle: 'Ngôn ngữ hiển thị',
-    languageDescription: 'Chọn ngôn ngữ dùng xuyên suốt dashboard.',
-    languageEnglish: 'English',
-    languageVietnamese: 'Tiếng Việt',
-    languageSaved: 'Đã cập nhật ngôn ngữ.',
   },
 
   apiDocs: {

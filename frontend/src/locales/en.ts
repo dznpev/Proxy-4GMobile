@@ -572,12 +572,6 @@ const en = {
     proxy: 'Proxy',
     dataDir: 'Data directory',
     aboutNote: 'Zero-app: the daemon is pushed to /data/local/tmp, no APK is installed.',
-    languageEyebrow: 'Interface',
-    languageTitle: 'Display language',
-    languageDescription: 'Choose the language used across the dashboard.',
-    languageEnglish: 'English',
-    languageVietnamese: 'Tiếng Việt',
-    languageSaved: 'Language updated.',
   },
 
   apiDocs: {
