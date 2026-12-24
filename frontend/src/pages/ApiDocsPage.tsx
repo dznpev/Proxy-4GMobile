@@ -341,7 +341,7 @@ export function ApiDocsPage() {
 
           <DocsCard id="endpoints" titleKey="apiDocs.endpoints.title">
             <p className="meta-text mb-3">{t('apiDocs.endpoints.description')}</p>
-            <Table className="min-w-[480px] [&_td:nth-child(3)]:whitespace-normal max-[640px]:min-w-0 max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden">
+            <Table className="[&_td:nth-child(3)]:whitespace-normal max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden">
               <TableCaption className="visually-hidden">
                 {t('apiDocs.endpoints.title')}
               </TableCaption>
@@ -396,7 +396,7 @@ export function ApiDocsPage() {
 
           <DocsCard id="errors" titleKey="apiDocs.errors.errorsTitle">
             <p className="meta-text">{t('apiDocs.errors.errorsDescription')}</p>
-            <Table className="min-w-[320px] max-[640px]:min-w-0">
+            <Table className="[&_td:nth-child(2)]:whitespace-normal">
               <TableCaption className="visually-hidden">
                 {t('apiDocs.errors.errorsTitle')}
               </TableCaption>
@@ -415,9 +415,7 @@ export function ApiDocsPage() {
                       </Badge>
                       <code className="ml-2 text-xs">{item.code}</code>
                     </TableCell>
-                    <TableCell className="min-w-[220px] whitespace-normal">
-                      {t(item.descriptionKey)}
-                    </TableCell>
+                    <TableCell>{t(item.descriptionKey)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -428,7 +426,7 @@ export function ApiDocsPage() {
             <SegmentedControl
               role="group"
               aria-label={t('apiDocs.examples.tabsLabel')}
-              className="max-[640px]:w-full max-[640px]:overflow-x-auto"
+              className="max-w-full overflow-x-auto max-[640px]:w-full"
             >
               {examples.map((example, index) => {
                 const active = index === exampleIndex;
