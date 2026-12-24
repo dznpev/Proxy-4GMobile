@@ -232,6 +232,11 @@ export function ApiDocsPage() {
   const [activeId, setActiveId] = useState<SectionId>(requested ?? 'token');
   const [exampleIndex, setExampleIndex] = useState(0);
   const skipEffectScroll = useRef(false);
+  // Section picked from the TOC or a deep link. It wins over the scroll spy
+  // until the reader scrolls themselves, so clicking a section near the page
+  // end (where the bottom fallback would otherwise select Security) keeps the
+  // clicked item highlighted and in sync with ?section=.
+  const pinnedSection = useRef<SectionId | null>(requested ?? null);
 
   const scrollToSection = (id: string, smooth = true) => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -242,22 +247,26 @@ export function ApiDocsPage() {
   };
 
   const handleSelect = (id: string) => {
-    if (requested === id) {
-      scrollToSection(id);
-      return;
-    }
-    setActiveId(id as SectionId);
-    skipEffectScroll.current = true;
+    const target = id as SectionId;
+    pinnedSection.current = target;
+    setActiveId(target);
     scrollToSection(id);
-    setSearchParams({ section: id }, { replace: true });
+    if (requested !== id) {
+      skipEffectScroll.current = true;
+      setSearchParams({ section: id }, { replace: true });
+    }
   };
 
   useEffect(() => {
-    if (!section) return;
+    if (!section) {
+      pinnedSection.current = null;
+      return;
+    }
     // The Overview card links to ?section=rotate, but the token card owns the
     // `token` id; resolveSectionId maps the friendly alias.
     const target = resolveSectionId(section);
     if (!target) return;
+    pinnedSection.current = target;
     setActiveId(target);
     if (skipEffectScroll.current) {
       skipEffectScroll.current = false;
@@ -274,6 +283,7 @@ export function ApiDocsPage() {
     let frame: number | null = null;
     const updateActive = () => {
       frame = null;
+      if (pinnedSection.current) return;
       const doc = document.documentElement;
       if (
         doc.scrollHeight > window.innerHeight + 8 &&
@@ -293,12 +303,28 @@ export function ApiDocsPage() {
     const schedule = () => {
       if (frame === null) frame = window.requestAnimationFrame(updateActive);
     };
+    const releasePin = () => {
+      pinnedSection.current = null;
+    };
+    const releasePinOnScrollKey = (event: KeyboardEvent) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
+        releasePin();
+      }
+    };
     updateActive();
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
+    window.addEventListener('wheel', releasePin, { passive: true });
+    window.addEventListener('touchmove', releasePin, { passive: true });
+    window.addEventListener('pointerdown', releasePin, { passive: true });
+    window.addEventListener('keydown', releasePinOnScrollKey);
     return () => {
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
+      window.removeEventListener('wheel', releasePin);
+      window.removeEventListener('touchmove', releasePin);
+      window.removeEventListener('pointerdown', releasePin);
+      window.removeEventListener('keydown', releasePinOnScrollKey);
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
   }, []);
@@ -426,7 +452,7 @@ export function ApiDocsPage() {
             <SegmentedControl
               role="group"
               aria-label={t('apiDocs.examples.tabsLabel')}
-              className="max-w-full overflow-x-auto max-[640px]:w-full"
+              className="max-w-full justify-start overflow-x-auto max-[640px]:w-full"
             >
               {examples.map((example, index) => {
                 const active = index === exampleIndex;
@@ -450,10 +476,10 @@ export function ApiDocsPage() {
                 <button
                   className="icon-btn"
                   type="button"
-                  aria-label={t('apiDocs.token.copy')}
-                  title={t('apiDocs.token.copy')}
+                  aria-label={t('apiDocs.examples.copyCommand')}
+                  title={t('apiDocs.examples.copyCommand')}
                   onClick={() =>
-                    void copy(selectedExample.command, t('apiDocs.token.copied'))
+                    void copy(selectedExample.command, t('apiDocs.examples.copiedCommand'))
                   }
                 >
                   <Icon name="copy" />

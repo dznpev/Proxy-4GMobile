@@ -651,6 +651,8 @@ const en = {
       exampleAsync: 'Start without waiting',
       responseLabel: 'Example response',
       tabsLabel: 'Example requests',
+      copyCommand: 'Copy command',
+      copiedCommand: 'Command copied',
       exampleDocs: 'Get the token with GET {path} from this machine, or copy it above.',
     },
     security: {

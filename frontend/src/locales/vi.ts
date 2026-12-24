@@ -649,6 +649,8 @@ const vi: typeof en = {
       exampleAsync: 'Bắt đầu không cần chờ',
       responseLabel: 'Phản hồi mẫu',
       tabsLabel: 'Yêu cầu mẫu',
+      copyCommand: 'Sao chép lệnh',
+      copiedCommand: 'Đã sao chép lệnh',
       exampleDocs:
         'Lấy token bằng GET {path} từ chính máy này, hoặc sao chép ở trên.',
     },
