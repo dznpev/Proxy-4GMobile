@@ -360,9 +360,22 @@ export function ApiDocsPage() {
       pinnedHeight.current = null;
     };
     const releasePinOnScrollKey = (event: KeyboardEvent) => {
-      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) {
         releasePin();
+        return;
       }
+      // Space activates a focused control instead of scrolling the page there.
+      if (event.key !== ' ' || event.defaultPrevented) return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(
+          'button, a[href], input, select, textarea, summary, [contenteditable="true"], [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"], [role="checkbox"], [role="switch"], [role="radio"]',
+        )
+      ) {
+        return;
+      }
+      releasePin();
     };
     // Keep the resting baseline current when async content/webfonts resize the
     // page while pinned and no scroll is in flight.
