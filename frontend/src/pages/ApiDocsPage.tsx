@@ -1,7 +1,8 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { TokenRow } from '../components/TokenRow';
+import { ApiDocsToc } from '../components/api-docs/ApiDocsToc';
 import { Card, CardHeader, CardTitle } from '../components/ui/card';
 import {
   Table,
@@ -117,6 +118,24 @@ const ENDPOINT_GROUPS: EndpointGroup[] = [
   },
 ];
 
+/** Page sections in reading order, shared by the TOC and scroll tracking. */
+const SECTIONS = [
+  { id: 'token', titleKey: 'apiDocs.token.title' },
+  { id: 'endpoints', titleKey: 'apiDocs.endpoints.title' },
+  { id: 'errors', titleKey: 'apiDocs.errors.errorsTitle' },
+  { id: 'examples', titleKey: 'apiDocs.examples.examplesTitle' },
+  { id: 'security', titleKey: 'apiDocs.security.securityTitle' },
+] as const;
+
+type SectionId = (typeof SECTIONS)[number]['id'];
+
+const SECTION_IDS = new Set<string>(SECTIONS.map((section) => section.id));
+
+function resolveSectionId(value: string | null): SectionId | null {
+  const id = value === 'rotate' ? 'token' : value;
+  return id && SECTION_IDS.has(id) ? (id as SectionId) : null;
+}
+
 interface ErrorCode {
   code: string;
   descriptionKey: string;
@@ -161,8 +180,8 @@ interface DocsCardProps {
 }
 
 /**
- * One docs card: eyebrow, heading, and body. The heading id is derived from the
- * card id so callers cannot point `aria-labelledby` at the wrong element.
+ * One docs card: heading and body. The heading id is derived from the card id
+ * so callers cannot point `aria-labelledby` at the wrong element.
  */
 function DocsCard({ id, titleKey, children }: DocsCardProps) {
   const { t } = useI18n();
@@ -176,7 +195,6 @@ function DocsCard({ id, titleKey, children }: DocsCardProps) {
     >
       <CardHeader>
         <div>
-          <p className="eyebrow">{t('apiDocs.page.eyebrow')}</p>
           <CardTitle render={<h2 />} id={titleId}>
             {t(titleKey)}
           </CardTitle>
@@ -191,23 +209,88 @@ export function ApiDocsPage() {
   const { status, token, tokenAvailable } = useDashboard();
   const { t } = useI18n();
   const copy = useCopy();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const section = searchParams.get('section');
+  const requested = resolveSectionId(section);
+  const [activeId, setActiveId] = useState<SectionId>(requested ?? 'token');
+  const skipEffectScroll = useRef(false);
+
+  const scrollToSection = (id: string, smooth = true) => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(id)?.scrollIntoView({
+      block: 'start',
+      behavior: smooth && !reduce ? 'smooth' : 'auto',
+    });
+  };
+
+  const handleSelect = (id: string) => {
+    if (requested === id) {
+      scrollToSection(id);
+      return;
+    }
+    setActiveId(id as SectionId);
+    skipEffectScroll.current = true;
+    scrollToSection(id);
+    setSearchParams({ section: id }, { replace: true });
+  };
 
   useEffect(() => {
     if (!section) return;
     // The Overview card links to ?section=rotate, but the token card owns the
-    // `token` id; map the friendly alias so both deep links land correctly.
-    const target = section === 'rotate' ? 'token' : section;
+    // `token` id; resolveSectionId maps the friendly alias.
+    const target = resolveSectionId(section);
+    if (!target) return;
+    setActiveId(target);
+    if (skipEffectScroll.current) {
+      skipEffectScroll.current = false;
+      return;
+    }
     // The route has to paint before the target exists, so defer one frame.
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById(target)?.scrollIntoView({ block: 'start' });
+      scrollToSection(target, false);
     });
     return () => window.cancelAnimationFrame(frame);
   }, [section]);
 
+  useEffect(() => {
+    let frame: number | null = null;
+    const updateActive = () => {
+      frame = null;
+      const doc = document.documentElement;
+      if (
+        doc.scrollHeight > window.innerHeight + 8 &&
+        window.innerHeight + window.scrollY >= doc.scrollHeight - 2
+      ) {
+        setActiveId(SECTIONS[SECTIONS.length - 1].id);
+        return;
+      }
+      let next: SectionId = SECTIONS[0].id;
+      for (const item of SECTIONS) {
+        const element = document.getElementById(item.id);
+        if (!element) continue;
+        if (element.getBoundingClientRect().top <= 120) next = item.id;
+      }
+      setActiveId(next);
+    };
+    const schedule = () => {
+      if (frame === null) frame = window.requestAnimationFrame(updateActive);
+    };
+    updateActive();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
   const base = (status?.app?.dashboard_url || window.location.origin).replace(/\/$/, '');
   const examples = buildExamples(base);
+  const tocSections = SECTIONS.map((item) => ({
+    id: item.id,
+    label: t(item.titleKey),
+  }));
 
   return (
     <section className="page" data-page="api-docs" aria-labelledby="api-docs-page-title">
@@ -221,75 +304,83 @@ export function ApiDocsPage() {
         </div>
       </div>
 
-      <DocsCard id="token" titleKey="apiDocs.token.title">
-        <TokenRow value={token} available={tokenAvailable} showRegenerate />
-      </DocsCard>
+      <div className="min-[1025px]:grid min-[1025px]:grid-cols-[200px_minmax(0,1fr)] min-[1025px]:items-start min-[1025px]:gap-8">
+        <ApiDocsToc
+          label={t('apiDocs.page.tocLabel')}
+          sections={tocSections}
+          activeId={activeId}
+          onSelect={handleSelect}
+        />
+        <div className="min-w-0">
+          <DocsCard id="token" titleKey="apiDocs.token.title">
+            <TokenRow value={token} available={tokenAvailable} showRegenerate />
+          </DocsCard>
 
-      <DocsCard id="endpoints" titleKey="apiDocs.endpoints.title">
-        <p className="meta-text mb-3">{t('apiDocs.endpoints.description')}</p>
-        <Table className="min-w-[480px] [&_td:nth-child(3)]:whitespace-normal max-[640px]:min-w-0 max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden">
-          <TableCaption className="visually-hidden">
-            {t('apiDocs.endpoints.title')}
-          </TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">{t('apiDocs.endpoints.colMethod')}</TableHead>
-              <TableHead scope="col">{t('apiDocs.endpoints.colPath')}</TableHead>
-              <TableHead scope="col">{t('apiDocs.endpoints.colDescription')}</TableHead>
-              <TableHead scope="col">{t('apiDocs.endpoints.colToken')}</TableHead>
-            </TableRow>
-          </TableHeader>
-          {ENDPOINT_GROUPS.map((group) => (
-            <TableBody key={group.key} data-group={group.key}>
-              <TableRow>
-                {/* Row-level header: `scope="row"` labels this row only, so the
-                    span is layout, not a column claim. The description column
-                    hides below 640px and the browser clamps the span. */}
-                <TableHead
-                  scope="row"
-                  colSpan={COLUMN_COUNT}
-                  className="pt-4 text-(--text-secondary)"
-                >
-                  {t(group.labelKey)}
-                </TableHead>
-              </TableRow>
-              {group.rows.map((row) => (
-                <TableRow key={`${row.method} ${row.path}`}>
-                  <TableCell className="text-xs font-semibold">
-                    {row.method}
-                  </TableCell>
-                  <TableCell>
-                    <code className="text-xs">{row.path}</code>
-                  </TableCell>
-                  <TableCell className="whitespace-normal">
-                    {t(row.descriptionKey)}
-                  </TableCell>
-                  <TableCell className="text-center">
-                    {row.token ? (
-                      <>
-                        <span aria-hidden="true">✓</span>
-                        <span className="visually-hidden">
-                          {t('apiDocs.endpoints.colToken')}
-                        </span>
-                      </>
-                    ) : null}
-                  </TableCell>
+          <DocsCard id="endpoints" titleKey="apiDocs.endpoints.title">
+            <p className="meta-text mb-3">{t('apiDocs.endpoints.description')}</p>
+            <Table className="min-w-[480px] [&_td:nth-child(3)]:whitespace-normal max-[640px]:min-w-0 max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden">
+              <TableCaption className="visually-hidden">
+                {t('apiDocs.endpoints.title')}
+              </TableCaption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">{t('apiDocs.endpoints.colMethod')}</TableHead>
+                  <TableHead scope="col">{t('apiDocs.endpoints.colPath')}</TableHead>
+                  <TableHead scope="col">{t('apiDocs.endpoints.colDescription')}</TableHead>
+                  <TableHead scope="col">{t('apiDocs.endpoints.colToken')}</TableHead>
                 </TableRow>
+              </TableHeader>
+              {ENDPOINT_GROUPS.map((group) => (
+                <TableBody key={group.key} data-group={group.key}>
+                  <TableRow>
+                    {/* Row-level header: `scope="row"` labels this row only, so the
+                        span is layout, not a column claim. The description column
+                        hides below 640px and the browser clamps the span. */}
+                    <TableHead
+                      scope="row"
+                      colSpan={COLUMN_COUNT}
+                      className="pt-4 text-(--text-secondary)"
+                    >
+                      {t(group.labelKey)}
+                    </TableHead>
+                  </TableRow>
+                  {group.rows.map((row) => (
+                    <TableRow key={`${row.method} ${row.path}`}>
+                      <TableCell className="text-xs font-semibold">
+                        {row.method}
+                      </TableCell>
+                      <TableCell>
+                        <code className="text-xs">{row.path}</code>
+                      </TableCell>
+                      <TableCell className="whitespace-normal">
+                        {t(row.descriptionKey)}
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {row.token ? (
+                          <>
+                            <span aria-hidden="true">✓</span>
+                            <span className="visually-hidden">
+                              {t('apiDocs.endpoints.colToken')}
+                            </span>
+                          </>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
               ))}
-            </TableBody>
-          ))}
-        </Table>
-      </DocsCard>
+            </Table>
+          </DocsCard>
 
-      <DocsCard id="errors" titleKey="apiDocs.errors.errorsTitle">
-        <p className="meta-text">{t('apiDocs.errors.errorsDescription')}</p>
-        <dl className="endpoint-list">
-          {ERROR_CODES.map((item) => (
-            <div key={item.code}>
-              <dt>
-                <code>{item.code}</code>
-              </dt>
-              <dd>{t(item.descriptionKey)}</dd>
+          <DocsCard id="errors" titleKey="apiDocs.errors.errorsTitle">
+            <p className="meta-text">{t('apiDocs.errors.errorsDescription')}</p>
+            <dl className="endpoint-list">
+              {ERROR_CODES.map((item) => (
+                <div key={item.code}>
+                  <dt>
+                    <code>{item.code}</code>
+                  </dt>
+                  <dd>{t(item.descriptionKey)}</dd>
             </div>
           ))}
         </dl>
@@ -325,6 +416,8 @@ export function ApiDocsPage() {
           <li>{t('apiDocs.security.securityLogs')}</li>
         </ul>
       </DocsCard>
+        </div>
+      </div>
     </section>
   );
 }

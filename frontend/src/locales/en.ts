@@ -577,6 +577,7 @@ const en = {
   apiDocs: {
     page: {
       eyebrow: 'Integration',
+      tocLabel: 'On this page',
       title: 'API',
       lead: 'Control the proxy from scripts and other tools over the local HTTP API.',
       urlWarning:

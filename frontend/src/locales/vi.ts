@@ -575,6 +575,7 @@ const vi: typeof en = {
   apiDocs: {
     page: {
       eyebrow: 'Tích hợp',
+      tocLabel: 'Trên trang này',
       title: 'API',
       lead: 'Điều khiển máy chủ proxy từ script và công cụ khác qua HTTP API nội bộ.',
       urlWarning:
