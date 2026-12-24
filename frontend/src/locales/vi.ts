@@ -647,6 +647,8 @@ const vi: typeof en = {
       exampleHeader: 'Token trong header',
       exampleJson: 'Phản hồi JSON',
       exampleAsync: 'Bắt đầu không cần chờ',
+      responseLabel: 'Phản hồi mẫu',
+      tabsLabel: 'Yêu cầu mẫu',
       exampleDocs:
         'Lấy token bằng GET {path} từ chính máy này, hoặc sao chép ở trên.',
     },

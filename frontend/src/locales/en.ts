@@ -649,6 +649,8 @@ const en = {
       exampleHeader: 'Token in a header',
       exampleJson: 'JSON response',
       exampleAsync: 'Start without waiting',
+      responseLabel: 'Example response',
+      tabsLabel: 'Example requests',
       exampleDocs: 'Get the token with GET {path} from this machine, or copy it above.',
     },
     security: {

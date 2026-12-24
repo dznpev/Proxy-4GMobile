@@ -8,6 +8,10 @@ import { MethodBadge } from '../components/api-docs/MethodBadge';
 import { Badge } from '../components/ui/Badge';
 import { Card, CardHeader, CardTitle } from '../components/ui/card';
 import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '../components/ui/segmented-control';
+import {
   Table,
   TableBody,
   TableCaption,
@@ -165,6 +169,14 @@ const EXAMPLE_LABELS = [
   'apiDocs.examples.exampleAsync',
 ];
 
+/** Representative response bodies matching the backend payloads. */
+const EXAMPLE_RESPONSES = [
+  '203.0.113.42',
+  '203.0.113.42',
+  '{"ok": true, "ip": "203.0.113.42", "changed": true, "rotation": {"status": "success", "step": "done", "progress": 100, "new_ip": "203.0.113.42"}}',
+  '202 Accepted\n{"ok": true, "rotation": {"status": "running", "step": "preparing", "progress": 8, "running": true}}',
+];
+
 /** Builds the four copyable curl commands against the real dashboard origin. */
 function buildExamples(base: string): string[] {
   const token = '<YOUR_TOKEN>';
@@ -218,6 +230,7 @@ export function ApiDocsPage() {
   const section = searchParams.get('section');
   const requested = resolveSectionId(section);
   const [activeId, setActiveId] = useState<SectionId>(requested ?? 'token');
+  const [exampleIndex, setExampleIndex] = useState(0);
   const skipEffectScroll = useRef(false);
 
   const scrollToSection = (id: string, smooth = true) => {
@@ -291,7 +304,12 @@ export function ApiDocsPage() {
   }, []);
 
   const base = (status?.app?.dashboard_url || window.location.origin).replace(/\/$/, '');
-  const examples = buildExamples(base);
+  const examples = buildExamples(base).map((command, index) => ({
+    command,
+    labelKey: EXAMPLE_LABELS[index],
+    response: EXAMPLE_RESPONSES[index],
+  }));
+  const selectedExample = examples[exampleIndex] ?? examples[0];
   const tocSections = SECTIONS.map((item) => ({
     id: item.id,
     label: t(item.titleKey),
@@ -407,23 +425,49 @@ export function ApiDocsPage() {
           </DocsCard>
 
           <DocsCard id="examples" titleKey="apiDocs.examples.examplesTitle">
-            {examples.map((command, index) => (
-              <div key={command} className="mb-3 last:mb-0">
-                <p className="meta-text mb-1">{t(EXAMPLE_LABELS[index])}</p>
-                <div className="code-block mt-0">
-                  <code>{command}</code>
-                  <button
-                    className="icon-btn"
-                    type="button"
-                    aria-label={t('apiDocs.token.copy')}
-                    title={t('apiDocs.token.copy')}
-                    onClick={() => void copy(command, t('apiDocs.token.copied'))}
+            <SegmentedControl
+              role="group"
+              aria-label={t('apiDocs.examples.tabsLabel')}
+              className="max-[640px]:w-full max-[640px]:overflow-x-auto"
+            >
+              {examples.map((example, index) => {
+                const active = index === exampleIndex;
+                return (
+                  <SegmentedControlItem
+                    key={example.command}
+                    data-checked={active ? '' : undefined}
+                    aria-pressed={active ? 'true' : 'false'}
+                    className="max-[640px]:flex-1"
+                    onClick={() => setExampleIndex(index)}
                   >
-                    <Icon name="copy" />
-                  </button>
-                </div>
+                    {t(example.labelKey)}
+                  </SegmentedControlItem>
+                );
+              })}
+            </SegmentedControl>
+            <div className="mt-4">
+              <p className="meta-text mb-1">{t(selectedExample.labelKey)}</p>
+              <div className="code-block mt-0">
+                <code>{selectedExample.command}</code>
+                <button
+                  className="icon-btn"
+                  type="button"
+                  aria-label={t('apiDocs.token.copy')}
+                  title={t('apiDocs.token.copy')}
+                  onClick={() =>
+                    void copy(selectedExample.command, t('apiDocs.token.copied'))
+                  }
+                >
+                  <Icon name="copy" />
+                </button>
               </div>
-            ))}
+              <p className="meta-text mt-4 mb-1">
+                {t('apiDocs.examples.responseLabel')}
+              </p>
+              <div className="code-block mt-0">
+                <code className="whitespace-pre-wrap">{selectedExample.response}</code>
+              </div>
+            </div>
             <p className="meta-text mt-3">
               {t('apiDocs.examples.exampleDocs', { path: '/api/token' })}
             </p>
