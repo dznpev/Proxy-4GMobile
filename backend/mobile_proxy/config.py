@@ -37,6 +37,7 @@ class AppConfig:
     data_dir: Path = DEFAULT_DATA_DIR
     adb_path: str = "adb"
     demo: bool = False
+    device_serial: str | None = None
 
     @property
     def history_path(self) -> Path:
@@ -67,6 +68,7 @@ class AppConfig:
             control_host=os.environ.get("PROXY_CONTROL_HOST", "127.0.0.1"),
             data_dir=Path(os.environ.get("PROXY_DATA_DIR", DEFAULT_DATA_DIR)),
             adb_path=os.environ.get("PROXY_ADB", "adb"),
+            device_serial=(os.environ.get("PROXY_DEVICE") or "").strip() or None,
         )
 
 

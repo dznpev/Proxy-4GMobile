@@ -455,6 +455,39 @@ ccmni0: 1048576  100    0    0    0     0          0         0   524288       50
         self.assertEqual(service.device["status"], "disconnected")
 
 
+class DeviceMetadataTests(unittest.TestCase):
+    def test_adb_devices_parse_model_and_is_emulator(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from backend.mobile_proxy.adb import AdbClient
+
+        client = AdbClient("adb")
+        output = SimpleNamespace(
+            stdout=(
+                "List of devices attached\n"
+                "6d3a094                device model:Redmi_K20_Pro transport_id:2\n"
+                "emulator-5554          device product:a53x model:SM_A536E transport_id:1\n"
+            ),
+            stderr="",
+            returncode=0,
+        )
+        with patch.object(client, "_run", return_value=output):
+            devices = client.devices()
+        self.assertEqual(devices[0].serial, "6d3a094")
+        self.assertEqual(devices[0].model, "Redmi K20 Pro")
+        self.assertEqual(devices[1].serial, "emulator-5554")
+
+        with patch.object(
+            client,
+            "getprop",
+            side_effect=lambda serial, prop: "1" if prop == "ro.kernel.qemu" else "",
+        ):
+            self.assertTrue(client.is_emulator("6d3a094"))
+        with patch.object(client, "getprop", return_value="0"):
+            self.assertFalse(client.is_emulator("6d3a094"))
+
+
 class RotationVerificationTests(unittest.TestCase):
     """Rotations must keep polling long enough for 4G re-attach, not re-toggle early."""
 

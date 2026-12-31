@@ -37,7 +37,14 @@ class DemoBackend:
         return True
 
     def devices(self) -> list[AdbDevice]:
-        return [AdbDevice(serial="DEMO-4G-01", status="device")]
+        return [
+            AdbDevice(
+                serial="DEMO-4G-01", status="device", model="Pixel 7 (demo)"
+            )
+        ]
+
+    def is_emulator(self, serial: str) -> bool:
+        return False
 
     def getprop(self, serial: str, prop: str) -> str:
         values = {

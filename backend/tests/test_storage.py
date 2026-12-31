@@ -91,6 +91,7 @@ class StoreTests(unittest.TestCase):
                 "daily_data_limit_gb": 4.0,
                 "language": "vi",
                 "api_token": "",
+                "device_serial": "",
             }
             store.save(saved)
 
@@ -178,6 +179,43 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(loaded["language"], "en")
             self.assertTrue(loaded["auto_rotate_enabled"])
             self.assertEqual(loaded["rotate_method"], "data")
+
+    def test_device_serial_round_trip_and_public_strip(self) -> None:
+        from backend.mobile_proxy.storage import public_settings
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            store = SettingsStore(path)
+            settings = store.load()
+            settings["device_serial"] = " 6d3a094 "
+            store.save(settings)
+
+            loaded = store.load()
+            self.assertEqual(loaded["device_serial"], "6d3a094")
+            self.assertNotIn("device_serial", public_settings(loaded))
+            patched = validate_settings(
+                {"device_serial": "emulator-5554", "language": "vi"}, loaded
+            )
+            self.assertEqual(patched["device_serial"], "6d3a094")
+            self.assertEqual(patched["language"], "vi")
+
+    def test_corrupt_device_serial_degrades_to_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "device_serial": {"bad": True},
+                        "auto_rotate_interval_min": 45,
+                        "language": "vi",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            loaded = SettingsStore(path).load()
+            self.assertEqual(loaded["device_serial"], "")
+            self.assertEqual(loaded["auto_rotate_interval_min"], 45)
+            self.assertEqual(loaded["language"], "vi")
 
     def test_history_round_trip_and_filtering(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

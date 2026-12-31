@@ -62,6 +62,7 @@ def resolve_adb_path(executable: str = "adb") -> str:
 class AdbDevice:
     serial: str
     status: str
+    model: str = ""
 
 
 class AdbClient:
@@ -85,7 +86,7 @@ class AdbClient:
         )
 
     def devices(self) -> list[AdbDevice]:
-        result = self._run(["devices"], timeout=8)
+        result = self._run(["devices", "-l"], timeout=8)
         devices: list[AdbDevice] = []
         for line in result.stdout.splitlines()[1:]:
             line = line.strip()
@@ -93,8 +94,24 @@ class AdbClient:
                 continue
             parts = line.split()
             if len(parts) >= 2:
-                devices.append(AdbDevice(serial=parts[0], status=parts[1]))
+                model = ""
+                for token in parts[2:]:
+                    if token.startswith("model:"):
+                        model = token[len("model:"):].replace("_", " ")
+                        break
+                devices.append(
+                    AdbDevice(serial=parts[0], status=parts[1], model=model)
+                )
         return devices
+
+    def is_emulator(self, serial: str) -> bool:
+        for prop in ("ro.kernel.qemu", "ro.boot.qemu"):
+            try:
+                if self.getprop(serial, prop).strip() == "1":
+                    return True
+            except Exception:
+                continue
+        return False
 
     def shell(self, serial: str, command: str, *, timeout: float = 15) -> str:
         result = self._run(["-s", serial, "shell", command], timeout=timeout)
