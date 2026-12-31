@@ -879,6 +879,10 @@ const vi: typeof en = {
     resetUsageDescription:
       'Bộ đếm lưu lượng nhận và gửi trong ngày sẽ được đặt về 0. Cài đặt giới hạn gói cước được giữ nguyên.',
     resetUsageConfirm: 'Đặt lại',
+    discardChangesTitle: 'Bỏ thay đổi chưa lưu?',
+    discardChangesDescription:
+      'Bạn có thay đổi cài đặt chưa lưu. Rời trang này sẽ bỏ các thay đổi đó.',
+    discardChangesConfirm: 'Bỏ thay đổi',
   },
 
   errors: {

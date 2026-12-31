@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useBlocker } from 'react-router-dom';
 import type { RotateMethod, Settings } from '../api/types';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/button';
@@ -16,6 +17,7 @@ import { Switch } from '../components/ui/switch';
 import { useDashboard } from '../app/providers/DashboardProvider';
 import { useI18n } from '../app/providers/I18nProvider';
 import { useToast } from '../app/providers/ToastProvider';
+import { useConfirm } from '../app/providers/ConfirmProvider';
 import { DEFAULT_SETTINGS, DEFAULT_SETTINGS_OPTIONS } from '../lib/constants';
 import { errorMessage } from '../lib/errors';
 import { formatClock } from '../lib/format';
@@ -52,6 +54,7 @@ export function SettingsPage() {
   const { status, settings, now, saveSettings, resettingUsage, resetUsage } = useDashboard();
   const { t } = useI18n();
   const { showToast } = useToast();
+  const { confirmAction } = useConfirm();
   const [form, setForm] = useState<SettingsForm>(() =>
     toForm(settings ?? DEFAULT_SETTINGS),
   );
@@ -85,6 +88,27 @@ export function SettingsPage() {
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [dirty]);
+
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty && currentLocation.pathname !== nextLocation.pathname,
+  );
+  const discardPromptRef = useRef(false);
+
+  useEffect(() => {
+    if (blocker.state !== 'blocked' || discardPromptRef.current) return;
+    discardPromptRef.current = true;
+    void confirmAction({
+      title: t('confirm.discardChangesTitle'),
+      description: t('confirm.discardChangesDescription'),
+      confirmLabel: t('confirm.discardChangesConfirm'),
+      tone: 'danger',
+    }).then((leave) => {
+      discardPromptRef.current = false;
+      if (leave) blocker.proceed();
+      else blocker.reset();
+    });
+  }, [blocker, confirmAction, t]);
 
   const markDirty = () => {
     if (!dirty) {

@@ -82,7 +82,9 @@ export function TokenRow({ value, available, showRegenerate = false }: TokenRowP
           title={t('apiDocs.token.copy')}
           disabled={!value}
           onClick={() => {
-            if (value) void copy(value, t('apiDocs.token.copied'));
+            if (value) {
+              void copy(value, t('apiDocs.token.copied'), { sensitive: true });
+            }
           }}
         >
           <Icon name="copy" />

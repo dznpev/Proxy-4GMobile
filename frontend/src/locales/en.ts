@@ -880,6 +880,10 @@ const en = {
     resetUsageDescription:
       'Today’s received and sent counters will be set to 0. Plan limit settings are kept.',
     resetUsageConfirm: 'Reset',
+    discardChangesTitle: 'Discard unsaved changes?',
+    discardChangesDescription:
+      'You have unsaved settings changes. Leaving this page will discard them.',
+    discardChangesConfirm: 'Discard changes',
   },
 
   errors: {
