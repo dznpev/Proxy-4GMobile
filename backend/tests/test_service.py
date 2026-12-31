@@ -846,7 +846,10 @@ class RotationVerificationTests(unittest.TestCase):
             adb=adb,
             checker=checker,
             echo_logs=False,
-            time_scale=0.05,
+            # 0.2 gives the scaled 12 s old window 2.4 s (10 failures at 0.3 s
+            # intervals do not fit) while the 25 s window leaves >2 s headroom
+            # on slow CI runners.
+            time_scale=0.2,
         )
         service.start(monitor=False, auto_rotate=False)
         self.addCleanup(service.stop)
