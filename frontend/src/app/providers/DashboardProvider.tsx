@@ -40,15 +40,30 @@ export interface StatusSummary {
   label: string;
 }
 
+/** Structured service error so the banner can re-translate on language switch. */
+export interface ServiceError {
+  key?: string;
+  status?: number;
+  message?: string;
+}
+
+export type TokenError = 'loopback' | 'unavailable' | null;
+
 interface DashboardContextValue {
   status: StatusResponse | null;
   connection: ConnectionState;
-  statusError: string;
+  statusError: ServiceError | null;
   now: number;
   logs: LogItem[];
   logsLoaded: boolean;
+  logsLoading: boolean;
+  logsFailed: boolean;
   history: HistoryItem[];
   historyLoaded: boolean;
+  historyLoading: boolean;
+  historyFailed: boolean;
+  reloadLogs: () => Promise<void>;
+  reloadHistory: () => Promise<void>;
   settings: Settings | null;
   rotationTrace: RotationTrace;
   refreshing: boolean;
@@ -68,6 +83,8 @@ interface DashboardContextValue {
   selectingDevice: boolean;
   token: string | null;
   tokenAvailable: boolean;
+  tokenLoading: boolean;
+  tokenError: TokenError;
   refreshDevices: () => Promise<void>;
   selectDevice: (serial: string | null) => Promise<void>;
   refreshAll: (options?: { spinner?: boolean }) => Promise<void>;
@@ -96,11 +113,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const [status, setStatus] = useState<StatusResponse | null>(null);
   const [connection, setConnection] = useState<ConnectionState>('loading');
-  const [statusError, setStatusError] = useState('');
+  const [statusError, setStatusError] = useState<ServiceError | null>(null);
   const [logs, setLogs] = useState<LogItem[]>([]);
   const [logsLoaded, setLogsLoaded] = useState(false);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsFailed, setLogsFailed] = useState(false);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyFailed, setHistoryFailed] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [rotationTrace, setRotationTrace] = useState<RotationTrace>({
     id: null,
@@ -123,6 +144,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [selectingDevice, setSelectingDevice] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [tokenAvailable, setTokenAvailable] = useState(false);
+  const [tokenLoading, setTokenLoading] = useState(true);
+  const [tokenError, setTokenError] = useState<TokenError>(null);
 
   const clockOffsetRef = useRef(0);
   const statusRef = useRef<StatusResponse | null>(null);
@@ -132,7 +155,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const logLastIdRef = useRef(0);
   const statusPromiseRef = useRef<Promise<boolean> | null>(null);
   const logsPromiseRef = useRef<Promise<boolean> | null>(null);
-  const statusErrorRef = useRef('');
+  const statusErrorRef = useRef<ServiceError | null>(null);
   const routeRef = useRef(route);
   const previousRouteRef = useRef<string | null>(null);
   const statusCountRef = useRef(0);
@@ -179,6 +202,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     async ({ reset = false, silent = false }: { reset?: boolean; silent?: boolean } = {}) => {
       if (logsPromiseRef.current) return logsPromiseRef.current;
       const after = reset ? 0 : logLastIdRef.current;
+      const initial = !logsLoadedRef.current;
+      if (initial) {
+        setLogsLoading(true);
+        setLogsFailed(false);
+      }
 
       const promise = (async () => {
         try {
@@ -208,15 +236,21 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
           logsLoadedRef.current = true;
           setLogsLoaded(true);
+          setLogsFailed(false);
+          setLogsLoading(false);
           return true;
         } catch (error) {
-          if (!silent) {
+          // The initial load renders an inline error with Retry; later
+          // background refreshes keep stale rows and only toast on failure.
+          if (!silent && logsLoadedRef.current) {
             showToast(
               'error',
               t('toasts.logsLoadFailed.title'),
               errorMessage(error, t('errors.generic'), t),
             );
           }
+          if (!logsLoadedRef.current) setLogsFailed(true);
+          setLogsLoading(false);
           return false;
         } finally {
           logsPromiseRef.current = null;
@@ -231,6 +265,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const loadHistory = useCallback(
     async ({ silent = false }: { silent?: boolean } = {}) => {
+      const initial = !historyLoadedRef.current;
+      if (initial) {
+        setHistoryLoading(true);
+        setHistoryFailed(false);
+      }
       try {
         const payload = await dashboardApi.history();
         const next = Array.isArray(payload.items) ? payload.items : [];
@@ -238,20 +277,38 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setHistory(next);
         historyLoadedRef.current = true;
         setHistoryLoaded(true);
+        setHistoryFailed(false);
         return true;
       } catch (error) {
-        if (!silent) {
+        if (!silent && historyLoadedRef.current) {
           showToast(
             'error',
             t('toasts.historyLoadFailed.title'),
             errorMessage(error, t('errors.generic'), t),
           );
         }
+        if (!historyLoadedRef.current) setHistoryFailed(true);
         return false;
+      } finally {
+        if (initial) setHistoryLoading(false);
       }
     },
     [showToast, t],
   );
+
+  const reloadLogs = useCallback(async () => {
+    logsLoadedRef.current = false;
+    logLastIdRef.current = 0;
+    logsRef.current = [];
+    setLogs([]);
+    setLogsLoaded(false);
+    await loadLogs({ reset: true });
+  }, [loadLogs]);
+
+  const reloadHistory = useCallback(async () => {
+    historyLoadedRef.current = false;
+    await loadHistory();
+  }, [loadHistory]);
 
   const loadSettings = useCallback(
     async ({ silent = false }: { silent?: boolean } = {}) => {
@@ -364,9 +421,14 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   );
 
   const handleServiceDown = useCallback((error: unknown) => {
-    const message = errorMessage(error, t('errors.serviceUnreachable'), t);
-    statusErrorRef.current = message;
-    setStatusError(message);
+    // Keep known client errors as a key so the banner re-translates when the
+    // language changes; server-supplied messages are already localized.
+    const next: ServiceError =
+      error instanceof ApiError && !error.message && error.fallbackKey
+        ? { key: error.fallbackKey, status: error.status }
+        : { message: errorMessage(error, t('errors.serviceUnreachable'), t) };
+    statusErrorRef.current = next;
+    setStatusError(next);
     setConnection('offline');
   }, [t]);
 
@@ -375,8 +437,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       statusRef.current = payload;
       setStatus(payload);
       setConnection('online');
-      statusErrorRef.current = '';
-      setStatusError('');
+      statusErrorRef.current = null;
+      setStatusError(null);
 
       if (Number.isFinite(Number(payload?.server_time))) {
         clockOffsetRef.current = Number(payload.server_time) - Date.now() / 1000;
@@ -423,17 +485,25 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, [applyStatus, handleServiceDown]);
 
   const refreshToken = useCallback(async (): Promise<boolean> => {
+    setTokenLoading(true);
     try {
       const payload = await dashboardApi.token();
       tokenRef.current = payload.token;
       setToken(payload.token);
       setTokenAvailable(true);
+      setTokenError(null);
       return true;
-    } catch {
+    } catch (error) {
       tokenRef.current = null;
       setToken(null);
       setTokenAvailable(false);
+      // 403 means this browser is not on the loopback interface; anything
+      // else (timeout, offline, 5xx) is transient and worth a Retry.
+      const status = error instanceof ApiError ? error.status : 0;
+      setTokenError(status === 403 ? 'loopback' : 'unavailable');
       return false;
+    } finally {
+      setTokenLoading(false);
     }
   }, []);
 
@@ -452,10 +522,17 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         await Promise.allSettled(tasks);
 
         if (spinner && !ok) {
+          const failure = statusErrorRef.current;
+          const detail = failure
+            ? failure.message ??
+              (failure.key
+                ? t(failure.key, { status: failure.status ?? 0 })
+                : '')
+            : '';
           showToast(
             'error',
             t('toasts.refreshFailed.title'),
-            statusErrorRef.current || t('toasts.refreshFailed.message'),
+            detail || t('toasts.refreshFailed.message'),
           );
         }
       } finally {
@@ -892,6 +969,9 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         await loadStatus();
         await loadLogs({ silent: true });
         if (routeRef.current === 'device') await loadDevices({ silent: true });
+        if (routeRef.current === 'history' && historyLoadedRef.current) {
+          await loadHistory({ silent: true });
+        }
       } finally {
         inFlight = false;
         schedule(document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
@@ -916,7 +996,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('online', onOnline);
     };
-  }, [loadDevices, loadLogs, loadStatus]);
+  }, [loadDevices, loadHistory, loadLogs, loadStatus]);
 
   const now = Date.now() / 1000 + clockOffsetRef.current;
 
@@ -928,8 +1008,14 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       now,
       logs,
       logsLoaded,
+      logsLoading,
+      logsFailed,
       history,
       historyLoaded,
+      historyLoading,
+      historyFailed,
+      reloadLogs,
+      reloadHistory,
       settings,
       rotationTrace,
       refreshing,
@@ -949,6 +1035,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       selectingDevice,
       token,
       tokenAvailable,
+      tokenLoading,
+      tokenError,
       refreshDevices,
       selectDevice,
       refreshAll,
@@ -982,8 +1070,14 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       selectDevice,
       history,
       historyLoaded,
+      historyLoading,
+      historyFailed,
       logs,
       logsLoaded,
+      logsLoading,
+      logsFailed,
+      reloadHistory,
+      reloadLogs,
       now,
       reconnectDevice,
       refreshing,
@@ -1007,6 +1101,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       regenerateToken,
       token,
       tokenAvailable,
+      tokenError,
+      tokenLoading,
     ],
   );
 

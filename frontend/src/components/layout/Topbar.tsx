@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../ui/pop
 import { Spinner } from '../ui/spinner';
 import { StatusPill } from '../ui/StatusPill';
 import { ROUTES } from '../../lib/constants';
-import { statusSummary } from '../../lib/status';
+import { rotateAvailability, statusSummary } from '../../lib/status';
 import { useDashboard } from '../../app/providers/DashboardProvider';
 import { useI18n } from '../../app/providers/I18nProvider';
 
@@ -63,29 +63,16 @@ export function Topbar({ onMenuToggle, menuButtonRef, menuOpen }: TopbarProps) {
         ? { tone: 'neutral' as const, label: t('status.summary.serviceConnecting'), icon: 'refresh' }
         : statusSummary(status, t);
 
-  const device = status?.device;
-  const rotationRunning = Boolean(status?.rotation?.running);
-  const canRotate = Boolean(
-    device?.connected && device?.daemon_running && !rotationRunning && !rotatePending,
-  );
+  const availability = rotateAvailability(status, rotatePending);
+  const rotateTitle = availability.reasonKey ? t(availability.reasonKey) : '';
 
-  const rotateTitle = rotationRunning
-    ? t('status.rotation.disabled.running')
-    : !device?.connected
-      ? t('status.rotation.disabled.noDevice')
-      : !device?.daemon_running
-        ? t('status.rotation.disabled.daemon')
-        : '';
-
-  const eyebrowKey = `routes.${route}.eyebrow`;
   const titleKey = `routes.${route}.title`;
-  const translatedEyebrow = t(eyebrowKey);
   const translatedTitle = t(titleKey);
-  const eyebrow = translatedEyebrow !== eyebrowKey ? translatedEyebrow : meta.eyebrow;
   const title = translatedTitle !== titleKey ? translatedTitle : meta.title;
+  const actionsBusy = refreshing || rotatePending;
 
   return (
-    <header className="sticky top-0 z-30 flex min-h-[76px] items-center gap-4 border-b border-border bg-[rgba(247,247,248,0.94)] px-8 py-3 backdrop-blur-[8px] max-[800px]:min-h-0 max-[800px]:flex-wrap max-[800px]:gap-2 max-[800px]:px-4 max-[800px]:py-2.5 max-[520px]:px-2">
+    <header className="sticky top-0 z-30 flex min-h-[76px] flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-[rgba(247,247,248,0.94)] px-8 py-3 backdrop-blur-[8px] max-[800px]:min-h-0 max-[800px]:gap-x-2 max-[800px]:px-4 max-[800px]:py-2.5 max-[520px]:px-3">
       <Button
         ref={menuButtonRef}
         className="min-[1025px]:hidden max-[1025px]:min-h-11 max-[1025px]:min-w-11"
@@ -101,24 +88,21 @@ export function Topbar({ onMenuToggle, menuButtonRef, menuOpen }: TopbarProps) {
         <Icon name="menu" />
       </Button>
 
-      <div className="min-w-0 max-[800px]:flex-1">
-        <p className="eyebrow" id="page-eyebrow">
-          {eyebrow}
-        </p>
+      <div className="min-w-0 flex-1 max-[800px]:flex-1">
         <h1
-          className="mt-px text-3xl font-semibold tracking-[-0.025em] max-[640px]:tracking-[-0.02em]"
+          className="text-3xl font-semibold tracking-[-0.025em] max-[640px]:tracking-[-0.02em] max-[520px]:text-2xl"
           id="page-title"
         >
           {title}
         </h1>
       </div>
 
+      {/* On phones the status chip gets its own full-width row under the title. */}
+      <div className="flex min-w-0 max-[640px]:order-3 max-[640px]:basis-full">
+        <StatusPill tone={summary.tone} label={summary.label} />
+      </div>
+
       <div className="ml-auto flex shrink-0 items-center gap-2 max-[800px]:gap-1.5">
-        <StatusPill
-          className="max-[640px]:hidden"
-          tone={summary.tone}
-          label={summary.label}
-        />
         <Button
           id="language-btn"
           type="button"
@@ -149,9 +133,9 @@ export function Topbar({ onMenuToggle, menuButtonRef, menuOpen }: TopbarProps) {
           id="rotate-btn"
           type="button"
           size="sm"
-          className="pointer-coarse:min-h-11 max-[520px]:hidden"
+          className="pointer-coarse:min-h-11"
           loading={rotatePending}
-          disabled={!canRotate}
+          disabled={!availability.canRotate}
           aria-label={t('topbar.rotateNow')}
           title={rotateTitle}
           onClick={() => void startRotation()}
@@ -171,15 +155,13 @@ export function Topbar({ onMenuToggle, menuButtonRef, menuOpen }: TopbarProps) {
                 variant="outline"
                 size="icon-sm"
                 aria-label={
-                  refreshing || rotatePending
-                    ? t('topbar.processing')
-                    : t('topbar.openQuickActions')
+                  actionsBusy ? t('topbar.processing') : t('topbar.openQuickActions')
                 }
                 title={t('topbar.quickActions')}
               />
             }
           >
-            {refreshing || rotatePending ? (
+            {actionsBusy ? (
               <Spinner className="size-4" />
             ) : (
               <Icon name="more-horizontal" />
@@ -204,20 +186,6 @@ export function Topbar({ onMenuToggle, menuButtonRef, menuOpen }: TopbarProps) {
                 <span>{t('topbar.refresh')}</span>
               </Button>
               <Button
-                className="min-h-11 w-full justify-start"
-                type="button"
-                loading={rotatePending}
-                disabled={!canRotate}
-                title={rotateTitle}
-                onClick={() => {
-                  closeActions();
-                  void startRotation();
-                }}
-              >
-                {rotatePending ? null : <Icon name="refresh" />}
-                <span>{t('topbar.rotate')}</span>
-              </Button>
-              <Button
                 id="mobile-language-btn"
                 className="min-h-11 w-full justify-start gap-2"
                 type="button"
@@ -235,11 +203,6 @@ export function Topbar({ onMenuToggle, menuButtonRef, menuOpen }: TopbarProps) {
                 </span>
               </Button>
             </div>
-            {rotateTitle ? (
-              <p className="px-1.5 pt-2 text-sm leading-snug text-muted-foreground">
-                {rotateTitle}
-              </p>
-            ) : null}
           </PopoverContent>
         </Popover>
       </div>

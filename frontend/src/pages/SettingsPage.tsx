@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useBlocker } from 'react-router-dom';
+import { useBlocker, useSearchParams } from 'react-router-dom';
 import type { RotateMethod, Settings } from '../api/types';
+import { Icon } from '../components/Icon';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/button';
 import {
@@ -18,6 +19,7 @@ import { useDashboard } from '../app/providers/DashboardProvider';
 import { useI18n } from '../app/providers/I18nProvider';
 import { useToast } from '../app/providers/ToastProvider';
 import { useConfirm } from '../app/providers/ConfirmProvider';
+import { useCopy } from '../app/hooks/useCopy';
 import { DEFAULT_SETTINGS, DEFAULT_SETTINGS_OPTIONS } from '../lib/constants';
 import { errorMessage } from '../lib/errors';
 import { formatClock } from '../lib/format';
@@ -50,11 +52,22 @@ function isSameForm(left: SettingsForm, right: SettingsForm): boolean {
   );
 }
 
+/** Shows only the folder name so screenshots never leak the user's home path. */
+function shortDataDir(path: string): string {
+  if (!path || path === '—') return path;
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 1) return path;
+  const sep = path.includes('\\') ? '\\' : '/';
+  return `…${sep}${parts[parts.length - 1]}`;
+}
+
 export function SettingsPage() {
   const { status, settings, now, saveSettings, resettingUsage, resetUsage } = useDashboard();
   const { t } = useI18n();
   const { showToast } = useToast();
   const { confirmAction } = useConfirm();
+  const copy = useCopy();
+  const [searchParams] = useSearchParams();
   const [form, setForm] = useState<SettingsForm>(() =>
     toForm(settings ?? DEFAULT_SETTINGS),
   );
@@ -88,6 +101,19 @@ export function SettingsPage() {
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [dirty]);
+
+  // Deep link from the Overview card: /settings?section=schedule focuses the
+  // interval field so changing the cadence is one click away.
+  useEffect(() => {
+    if (searchParams.get('section') !== 'schedule') return;
+    const timer = window.setTimeout(() => {
+      const input = intervalRef.current;
+      if (!input) return;
+      input.scrollIntoView({ block: 'center', behavior: 'auto' });
+      input.focus({ preventScroll: true });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [searchParams]);
 
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -137,7 +163,16 @@ export function SettingsPage() {
 
     const rawLimit = form.daily_data_limit_gb.trim();
     const limit = Number(rawLimit);
-    const limitValid = rawLimit !== '' && Number.isFinite(limit) && limit >= 0 && limit <= 1000;
+    const limitDecimalsValid = Math.abs(limit * 100 - Math.round(limit * 100)) < 1e-9;
+    // 0.001 would round down to 0 (= unlimited) on save, so only exact 0 or
+    // values >= 0.01 with at most two decimals are accepted.
+    const limitValid =
+      rawLimit !== '' &&
+      Number.isFinite(limit) &&
+      limit >= 0 &&
+      limit <= 1000 &&
+      (limit === 0 || limit >= 0.01) &&
+      limitDecimalsValid;
     if (!limitValid) {
       setLimitError(t('settings.dataLimitError'));
       limitRef.current?.focus();
@@ -150,12 +185,11 @@ export function SettingsPage() {
       auto_rotate_enabled: form.auto_rotate_enabled,
       auto_rotate_interval_min: interval,
       rotate_method: form.rotate_method,
-      daily_data_limit_gb: Math.round(limit * 100) / 100,
+      daily_data_limit_gb: limit === 0 ? 0 : Math.round(limit * 100) / 100,
     };
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const saveForm = async () => {
     if (saving) return;
 
     const payload = readForm();
@@ -179,35 +213,48 @@ export function SettingsPage() {
     }
   };
 
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void saveForm();
+  };
+
   const handleReset = () => {
     setForm(toForm(DEFAULT_SETTINGS));
     setDirty(true);
     setSavedAt(null);
     setError('');
     setIntervalError('');
+    setLimitError('');
     showToast('info', t('toasts.defaultsRestored.title'), t('toasts.defaultsRestored.message'));
     intervalRef.current?.focus();
   };
 
-  const handleIntervalBlur = () => {
+  const handleValidationBlur = () => {
     if (!dirty) return;
     readForm();
   };
 
   const badgeEnabled = Boolean(form.auto_rotate_enabled);
+  const isDefaultForm = isSameForm(form, toForm(DEFAULT_SETTINGS));
 
   return (
-    <section className="page" data-page="settings" aria-labelledby="settings-page-title">
+    <section className="page" data-page="settings" aria-labelledby="page-title">
       <div className="page-lead">
-        <div>
-          <h2 className="page-section-title" id="settings-page-title">
-            {t('settings.title')}
-          </h2>
-          <p className="page-lead-text">{t('settings.lead')}</p>
-        </div>
+        <p className="page-lead-text">{t('settings.lead')}</p>
       </div>
 
-      <form id="settings-form" className="mb-4" noValidate onSubmit={(event) => void handleSubmit(event)}>
+      <form
+        id="settings-form"
+        className="mb-4"
+        noValidate
+        onKeyDown={(event) => {
+          if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+            event.preventDefault();
+            if (dirty && !saving) void saveForm();
+          }
+        }}
+        onSubmit={handleSubmit}
+      >
         <Card render={<article />} aria-labelledby="settings-auto-title">
           <CardHeader>
             <div>
@@ -271,7 +318,7 @@ export function SettingsPage() {
                   }));
                   markDirty();
                 }}
-                onBlur={handleIntervalBlur}
+                onBlur={handleValidationBlur}
               />
               <p className="help-text" id="setting-interval-help">
                 {t('settings.intervalHelp', { min: MIN_INTERVAL, max: MAX_INTERVAL })}
@@ -337,9 +384,10 @@ export function SettingsPage() {
                 ref={limitRef}
                 id="setting-data-limit"
                 type="number"
-                step="0.5"
+                step="0.01"
                 min="0"
                 max="1000"
+                inputMode="decimal"
                 value={form.daily_data_limit_gb}
                 aria-invalid={limitError ? 'true' : undefined}
                 aria-describedby="setting-limit-help setting-limit-error"
@@ -351,6 +399,7 @@ export function SettingsPage() {
                   }));
                   markDirty();
                 }}
+                onBlur={handleValidationBlur}
               />
               <p className="help-text" id="setting-limit-help">
                 {t('settings.dataLimitHelp')}
@@ -368,18 +417,20 @@ export function SettingsPage() {
             <p>{error}</p>
           </div>
 
-          <CardFooter>
-            <Button type="submit" loading={saving} disabled={!dirty}>
-              {t('settings.save')}
-            </Button>
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={saving}
-              onClick={handleReset}
-            >
-              {t('settings.restoreDefaults')}
-            </Button>
+          <CardFooter className="gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="submit" loading={saving} disabled={!dirty}>
+                {t('settings.save')}
+              </Button>
+              <Button
+                variant="outline"
+                type="button"
+                disabled={saving || isDefaultForm}
+                onClick={handleReset}
+              >
+                {t('settings.restoreDefaults')}
+              </Button>
+            </div>
             <span className="meta-text" role="status">
               {dirty
                 ? t('settings.unsaved')
@@ -450,7 +501,27 @@ export function SettingsPage() {
           </div>
           <div>
             <dt>{t('settings.dataDir')}</dt>
-            <dd className="mono break-all">{dataDir}</dd>
+            <dd className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <span className="mono">{shortDataDir(dataDir)}</span>
+              <button
+                className="icon-btn"
+                type="button"
+                aria-label={t('settings.copyPath')}
+                title={t('settings.copyPath')}
+                disabled={!app?.data_dir}
+                onClick={() => void copy(dataDir, t('settings.pathCopied'))}
+              >
+                <Icon name="copy" />
+              </button>
+              <details className="w-full">
+                <summary className="cursor-pointer text-sm text-(--text-secondary)">
+                  {t('settings.showFullPath')}
+                </summary>
+                <span className="mono block break-all pt-1 text-xs leading-relaxed">
+                  {dataDir}
+                </span>
+              </details>
+            </dd>
           </div>
         </dl>
         <p className="meta-text">{t('settings.aboutNote')}</p>

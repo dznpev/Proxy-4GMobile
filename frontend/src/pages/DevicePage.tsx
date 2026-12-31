@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/button';
@@ -47,6 +48,17 @@ export function DevicePage() {
   const proxy = status?.proxy;
   const battery = device?.battery;
   const rotationRunning = Boolean(status?.rotation?.running);
+
+  // Setup and troubleshooting stay open when the device needs attention, and
+  // collapse out of the way once it is ready.
+  const deviceReady = device?.status === 'ready';
+  const [setupOpen, setSetupOpen] = useState(!deviceReady);
+  const [troubleshootOpen, setTroubleshootOpen] = useState(!deviceReady);
+  useEffect(() => {
+    const open = device?.status !== 'ready';
+    setSetupOpen(open);
+    setTroubleshootOpen(open);
+  }, [device?.status]);
 
   const tone = deviceTone(device);
   const deviceStatusKey =
@@ -110,14 +122,9 @@ export function DevicePage() {
       : '';
 
   return (
-    <section className="page" data-page="device" aria-labelledby="device-page-title">
+    <section className="page" data-page="device" aria-labelledby="page-title">
       <div className="page-lead">
-        <div>
-          <h2 className="page-section-title" id="device-page-title">
-            {t('device.title')}
-          </h2>
-          <p className="page-lead-text">{t('device.lead')}</p>
-        </div>
+        <p className="page-lead-text">{t('device.lead')}</p>
       </div>
 
       <Card
@@ -147,9 +154,13 @@ export function DevicePage() {
           {t('device.selection.description')}
         </p>
 
-        <div className="mt-3.5 flex flex-col gap-2">
+        <div
+          className="mt-3.5 flex flex-col gap-1"
+          role="radiogroup"
+          aria-labelledby="device-selection-title"
+        >
           {devices.length === 0 ? (
-            <p className="rounded-lg border border-border px-3.5 py-3 text-xs text-muted-foreground">
+            <p className="rounded-lg bg-(--surface-raised) px-3.5 py-3 text-xs text-muted-foreground">
               {t('device.selection.empty')}
             </p>
           ) : (
@@ -160,16 +171,21 @@ export function DevicePage() {
                 DEVICE_STATUS_KEYS[item.status] ?? 'status.device.disconnected';
               const disabled = rotationRunning || selectingDevice;
               return (
-                <div
+                <button
                   key={item.serial}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={disabled}
                   className={cn(
-                    'flex flex-wrap items-center gap-3 rounded-[9px] border px-3.5 py-3',
-                    selected
-                      ? 'border-foreground bg-(--surface-raised)'
-                      : 'border-border bg-card',
+                    'flex w-full flex-wrap items-center gap-3 rounded-[9px] px-3 py-3 text-left outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-70',
+                    selected ? 'bg-(--surface-sunken)' : 'hover:bg-(--surface-raised)',
                   )}
+                  onClick={() => {
+                    if (!selected && !disabled) void selectDevice(item.serial);
+                  }}
                 >
-                  <div
+                  <span
                     className={cn(
                       'grid size-8 flex-none place-items-center rounded-lg',
                       selected
@@ -179,9 +195,9 @@ export function DevicePage() {
                     aria-hidden="true"
                   >
                     <Icon name="phone" className="size-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5 font-semibold">
                       <span>{item.model || item.serial}</span>
                       <Badge
                         tone={adbStatusTone(item.status)}
@@ -195,22 +211,24 @@ export function DevicePage() {
                             : t('device.selection.kindPhone')
                         }
                       />
-                    </div>
-                    <div className="mono mt-0.5 text-[11.5px] text-muted-foreground">
+                    </span>
+                    <span className="mono mt-0.5 block text-[11.5px] text-muted-foreground">
                       {item.serial}
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant={selected ? 'default' : 'outline'}
-                    disabled={disabled || selected}
-                    onClick={() => void selectDevice(item.serial)}
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      'pointer-events-none inline-flex h-9 shrink-0 items-center justify-center rounded-lg border px-3 text-sm font-semibold',
+                      selected
+                        ? 'border-transparent bg-primary text-primary-foreground'
+                        : 'border-border bg-card text-foreground',
+                    )}
                   >
                     {selected
                       ? t('device.selection.inUse')
                       : t('device.selection.use')}
-                  </Button>
-                </div>
+                  </span>
+                </button>
               );
             })
           )}
@@ -307,6 +325,7 @@ export function DevicePage() {
               </dd>
             </div>
           </dl>
+          <p className="meta-text mt-3">{t('device.glossary')}</p>
 
           <div className="inline-alert inline-alert-danger" role="alert" hidden={!hasError}>
             <strong>{t('device.attentionTitle')}</strong>
@@ -467,8 +486,22 @@ export function DevicePage() {
                 {t('device.setupTitle')}
               </CardTitle>
             </div>
+            <CardAction>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                aria-controls="setup-body"
+                aria-expanded={setupOpen}
+                aria-label={`${setupOpen ? t('device.hideSection') : t('device.showSection')} · ${t('device.setupTitle')}`}
+                onClick={() => setSetupOpen((open) => !open)}
+              >
+                {setupOpen ? t('device.hideSection') : t('device.showSection')}
+              </Button>
+            </CardAction>
           </CardHeader>
 
+          <div hidden={!setupOpen} id="setup-body">
           <ol className="checklist">
             <li>
               <span className="check-index" aria-hidden="true">
@@ -512,6 +545,7 @@ export function DevicePage() {
             <Icon name="alert" />
             <p>{t('device.callout')}</p>
           </div>
+          </div>
         </Card>
 
         <Card render={<article />} aria-labelledby="troubleshoot-title">
@@ -522,8 +556,25 @@ export function DevicePage() {
                 {t('device.troubleshootTitle')}
               </CardTitle>
             </div>
+            <CardAction>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                aria-controls="troubleshoot-body"
+                aria-expanded={troubleshootOpen}
+                aria-label={`${troubleshootOpen ? t('device.hideSection') : t('device.showSection')} · ${t('device.troubleshootTitle')}`}
+                onClick={() => setTroubleshootOpen((open) => !open)}
+              >
+                {troubleshootOpen ? t('device.hideSection') : t('device.showSection')}
+              </Button>
+            </CardAction>
           </CardHeader>
-          <div className="grid grid-cols-1 gap-6 text-grid min-[801px]:max-[1120px]:grid-cols-3">
+          <div
+            className="grid grid-cols-1 gap-6 text-grid min-[801px]:max-[1120px]:grid-cols-3"
+            hidden={!troubleshootOpen}
+            id="troubleshoot-body"
+          >
             <div>
               <h3>{t('device.noDeviceTitle')}</h3>
               <p>{t('device.noDeviceBody')}</p>

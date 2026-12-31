@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { HistoryItem } from '../api/types';
 import { Icon } from '../components/Icon';
-import { HistoryRows } from '../components/data/HistoryRows';
+import { HistoryMobileList, HistoryRows } from '../components/data/HistoryRows';
 import { useDashboard } from '../app/providers/DashboardProvider';
 import { useI18n } from '../app/providers/I18nProvider';
 import {
@@ -31,6 +32,10 @@ import {
 } from '../components/ui/select';
 import { Button } from '../components/ui/button';
 import { Card, CardFooter } from '../components/ui/card';
+import { Input } from '../components/ui/input';
+import { Spinner } from '../components/ui/spinner';
+import { TRIGGER_LABEL_KEYS } from '../lib/constants';
+import { rotateAvailability } from '../lib/status';
 
 type HistoryFilter = 'all' | 'success' | 'failed';
 
@@ -47,18 +52,116 @@ const PAGE_SIZE_ITEMS = PAGE_SIZES.map((size) => ({
   label: String(size),
 }));
 
+const TRIGGER_VALUES = ['manual', 'auto', 'api', 'legacy', 'other'] as const;
+
+function csvCell(value: unknown): string {
+  const text = value == null ? '' : String(value);
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** Downloads the filtered rows as CSV or JSON without touching the backend. */
+function downloadHistory(rows: HistoryItem[], format: 'csv' | 'json'): void {
+  const stamp = new Date().toISOString().slice(0, 10);
+  let content: string;
+  let mime: string;
+  if (format === 'json') {
+    content = JSON.stringify(rows, null, 2);
+    mime = 'application/json';
+  } else {
+    const header = [
+      'timestamp',
+      'time',
+      'trigger',
+      'old_ip',
+      'new_ip',
+      'isp',
+      'duration_sec',
+      'status',
+    ];
+    const lines = rows.map((item) =>
+      [
+        item.ts,
+        item.ts ? new Date(item.ts * 1000).toISOString() : '',
+        item.trigger,
+        item.old_ip,
+        item.new_ip,
+        item.isp,
+        item.duration_sec,
+        item.status,
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+    content = [header.join(','), ...lines].join('\r\n');
+    mime = 'text/csv';
+  }
+  const blob = new Blob([content], { type: `${mime};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `rotation-history-${stamp}.${format}`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function HistoryPage() {
-  const { history, historyLoaded, clearingHistory, clearHistory, startRotation } =
-    useDashboard();
+  const {
+    status,
+    history,
+    historyLoaded,
+    historyLoading,
+    historyFailed,
+    reloadHistory,
+    clearingHistory,
+    clearHistory,
+    startRotation,
+    rotatePending,
+  } = useDashboard();
   const { t } = useI18n();
   const [filter, setFilter] = useState<HistoryFilter>('all');
+  const [trigger, setTrigger] = useState('all');
+  const [query, setQuery] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState('10');
 
-  const pageSizeValue = Number(pageSize);
-  const rows = history.filter(
-    (item) => filter === 'all' || item.status === filter,
+  const triggerItems = useMemo(
+    () => [
+      { value: 'all', label: t('history.triggerAll') },
+      ...TRIGGER_VALUES.map((value) => ({
+        value,
+        label: t(TRIGGER_LABEL_KEYS[value] ?? 'status.triggers.other'),
+      })),
+    ],
+    [t],
   );
+
+  const rows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const fromTs = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() / 1000 : null;
+    const toTs = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() / 1000 : null;
+    return history.filter((item) => {
+      if (filter !== 'all' && item.status !== filter) return false;
+      if (trigger !== 'all' && (item.trigger ?? 'other') !== trigger) return false;
+      if (
+        needle &&
+        ![item.old_ip, item.new_ip, item.isp].some((value) =>
+          (value || '').toLowerCase().includes(needle),
+        )
+      ) {
+        return false;
+      }
+      if (fromTs !== null && Number(item.ts) < fromTs) return false;
+      if (toTs !== null && Number(item.ts) > toTs) return false;
+      return true;
+    });
+  }, [dateFrom, dateTo, filter, history, query, trigger]);
+
+  const historicalCount = history.length;
+  const pageSizeValue = Number(pageSize);
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSizeValue));
   const currentPage = Math.min(page, totalPages);
   const pageStart = (currentPage - 1) * pageSizeValue;
@@ -70,22 +173,33 @@ export function HistoryPage() {
     if (page > totalPages) setPage(totalPages);
   }, [page, totalPages]);
 
-  const filtered = filter !== 'all';
-  const empty = historyLoaded && rows.length === 0;
+  useEffect(() => {
+    setPage(1);
+  }, [filter, trigger, query, dateFrom, dateTo, pageSize]);
+
+  const hasFilters =
+    filter !== 'all' || trigger !== 'all' || query.trim() !== '' || dateFrom !== '' || dateTo !== '';
+
+  const noHistory = historyLoaded && historicalCount === 0;
+  const noMatches = historyLoaded && historicalCount > 0 && rows.length === 0;
+  const showLoading = historyLoading && !historyLoaded;
+  const showError = historyFailed && !historyLoaded;
+
+  const availability = rotateAvailability(status, rotatePending);
+  const rotateTitle = availability.reasonKey ? t(availability.reasonKey) : '';
+
+  const clearFilters = () => {
+    setFilter('all');
+    setTrigger('all');
+    setQuery('');
+    setDateFrom('');
+    setDateTo('');
+  };
 
   return (
-    <section
-      className="page"
-      data-page="history"
-      aria-labelledby="history-page-title"
-    >
+    <section className="page" data-page="history" aria-labelledby="page-title">
       <div className="page-lead">
-        <div>
-          <h2 className="page-section-title" id="history-page-title">
-            {t('history.title')}
-          </h2>
-          <p className="page-lead-text">{t('history.lead')}</p>
-        </div>
+        <p className="page-lead-text">{t('history.lead')}</p>
       </div>
 
       <div className="toolbar">
@@ -100,10 +214,7 @@ export function HistoryPage() {
               aria-pressed={filter === item.value ? 'true' : 'false'}
               className="max-sm:flex-1"
               data-checked={filter === item.value ? '' : undefined}
-              onClick={() => {
-                setFilter(item.value);
-                setPage(1);
-              }}
+              onClick={() => setFilter(item.value)}
             >
               {t(item.labelKey)}
             </SegmentedControlItem>
@@ -111,13 +222,13 @@ export function HistoryPage() {
         </SegmentedControl>
         <div className="toolbar-end">
           <span className="meta-text">
-            {filtered
-              ? t('history.countFiltered', { shown: rows.length, total: history.length })
-              : t('history.count', { count: history.length })}
+            {hasFilters
+              ? t('history.countFiltered', { shown: rows.length, total: historicalCount })
+              : t('history.count', { count: historicalCount })}
           </span>
           <Button
-            variant="outline"
-            disabled={history.length === 0 || clearingHistory}
+            variant="destructive-outline"
+            disabled={historicalCount === 0 || clearingHistory}
             loading={clearingHistory}
             onClick={() => void clearHistory()}
           >
@@ -127,52 +238,170 @@ export function HistoryPage() {
         </div>
       </div>
 
+      <div className="toolbar toolbar-wrap max-[640px]:items-stretch" id="history-filters">
+        <label className="flex min-w-0 flex-1 items-center gap-1.5 max-[640px]:w-full" htmlFor="history-search">
+          <span className="visually-hidden">{t('history.searchLabel')}</span>
+          <Input
+            id="history-search"
+            type="search"
+            autoComplete="off"
+            placeholder={t('history.searchPlaceholder')}
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+        </label>
+        <Select
+          items={triggerItems}
+          value={trigger}
+          onValueChange={(value) => {
+            if (value !== null) setTrigger(value);
+          }}
+        >
+          <SelectTrigger
+            id="history-trigger-filter"
+            aria-label={t('history.triggerFilter')}
+            className="w-auto min-w-[140px] max-[640px]:w-full"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            {triggerItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+        <div className="flex items-center gap-1.5 max-[640px]:w-full">
+          <Input
+            id="history-date-from"
+            type="date"
+            aria-label={t('history.fromDate')}
+            title={t('history.fromDate')}
+            value={dateFrom}
+            onChange={(event) => setDateFrom(event.currentTarget.value)}
+          />
+          <span aria-hidden="true" className="text-muted-foreground">
+            –
+          </span>
+          <Input
+            id="history-date-to"
+            type="date"
+            aria-label={t('history.toDate')}
+            title={t('history.toDate')}
+            value={dateTo}
+            onChange={(event) => setDateTo(event.currentTarget.value)}
+          />
+        </div>
+        <div className="toolbar-end max-[640px]:ml-0 max-[640px]:justify-start">
+          {hasFilters ? (
+            <Button variant="ghost" size="sm" type="button" onClick={clearFilters}>
+              {t('actions.clearFilters')}
+            </Button>
+          ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            disabled={rows.length === 0}
+            onClick={() => downloadHistory(rows, 'csv')}
+          >
+            {t('actions.exportCsv')}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            disabled={rows.length === 0}
+            onClick={() => downloadHistory(rows, 'json')}
+          >
+            {t('actions.exportJson')}
+          </Button>
+        </div>
+      </div>
+
       <Card render={<article />} aria-labelledby="history-table-title">
         <h2 className="visually-hidden" id="history-table-title">
           {t('history.tableTitle')}
         </h2>
-        {empty ? (
+        {showError ? (
+          <Empty>
+            <EmptyMedia variant="icon">
+              <Icon name="alert" />
+            </EmptyMedia>
+            <EmptyHeader>
+              <EmptyTitle>{t('history.loadFailedTitle')}</EmptyTitle>
+              <EmptyDescription>{t('history.loadFailedBody')}</EmptyDescription>
+            </EmptyHeader>
+            <Button className="mt-1" variant="outline" onClick={() => void reloadHistory()}>
+              <Icon name="refresh" />
+              {t('actions.retry')}
+            </Button>
+          </Empty>
+        ) : showLoading ? (
+          <div
+            className="flex items-center justify-center gap-2 px-4 py-12 text-sm text-muted-foreground"
+            role="status"
+          >
+            <Spinner className="size-4" />
+            <span>{t('history.loading')}</span>
+          </div>
+        ) : noHistory || noMatches ? (
           <Empty>
             <EmptyMedia variant="icon">
               <Icon name="history" />
             </EmptyMedia>
             <EmptyHeader>
               <EmptyTitle>
-                {filtered ? t('history.emptyFilteredTitle') : t('history.emptyTitle')}
+                {noMatches ? t('history.emptyFilteredTitle') : t('history.emptyTitle')}
               </EmptyTitle>
               <EmptyDescription>
-                {filtered
+                {noMatches
                   ? t('history.emptyFilteredDescription')
                   : t('history.emptyDescription')}
               </EmptyDescription>
             </EmptyHeader>
-            {filtered ? null : (
-              <Button className="mt-1" onClick={() => void startRotation()}>
+            {noHistory ? (
+              <Button
+                className="mt-1"
+                disabled={!availability.canRotate}
+                title={rotateTitle}
+                onClick={() => void startRotation()}
+              >
                 {t('history.rotateNow')}
+              </Button>
+            ) : (
+              <Button className="mt-1" variant="outline" onClick={clearFilters}>
+                {t('actions.clearFilters')}
               </Button>
             )}
           </Empty>
         ) : (
           <>
-            <Table className="min-w-[780px]">
-              <TableCaption className="visually-hidden">
-                {t('history.tableCaption')}
-              </TableCaption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col">{t('history.colTime')}</TableHead>
-                  <TableHead scope="col">{t('history.colTrigger')}</TableHead>
-                  <TableHead scope="col">{t('history.colOldIp')}</TableHead>
-                  <TableHead scope="col">{t('history.colNewIp')}</TableHead>
-                  <TableHead scope="col">{t('history.colIsp')}</TableHead>
-                  <TableHead scope="col">{t('history.colDuration')}</TableHead>
-                  <TableHead scope="col">{t('history.colStatus')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <HistoryRows items={pageRows} />
-              </TableBody>
-            </Table>
+            <div className="max-[640px]:hidden">
+              <Table className="min-w-[780px]">
+                <TableCaption className="visually-hidden">
+                  {t('history.tableCaption')}
+                </TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col">{t('history.colTime')}</TableHead>
+                    <TableHead scope="col">{t('history.colTrigger')}</TableHead>
+                    <TableHead scope="col">{t('history.colOldIp')}</TableHead>
+                    <TableHead scope="col">{t('history.colNewIp')}</TableHead>
+                    <TableHead scope="col">{t('history.colIsp')}</TableHead>
+                    <TableHead scope="col">{t('history.colDuration')}</TableHead>
+                    <TableHead scope="col">{t('history.colStatus')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <HistoryRows items={pageRows} />
+                </TableBody>
+              </Table>
+            </div>
+            <div className="min-[641px]:hidden">
+              <HistoryMobileList items={pageRows} />
+            </div>
 
             {rows.length > 0 ? (
               <CardFooter
@@ -201,10 +430,7 @@ export function HistoryPage() {
                       items={PAGE_SIZE_ITEMS}
                       value={pageSize}
                       onValueChange={(value) => {
-                        if (value !== null) {
-                          setPageSize(value);
-                          setPage(1);
-                        }
+                        if (value !== null) setPageSize(value);
                       }}
                     >
                       <SelectTrigger

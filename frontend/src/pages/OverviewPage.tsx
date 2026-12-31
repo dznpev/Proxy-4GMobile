@@ -28,6 +28,7 @@ import { useDashboard } from '../app/providers/DashboardProvider';
 import { useI18n } from '../app/providers/I18nProvider';
 import { useCopy } from '../app/hooks/useCopy';
 import { DEVICE_STATUS_KEYS } from '../lib/constants';
+import { rotateAvailability } from '../lib/status';
 import {
   formatClock,
   formatCountdown,
@@ -111,6 +112,9 @@ export function OverviewPage() {
     autoPending,
     token,
     tokenAvailable,
+    tokenLoading,
+    tokenError,
+    refreshToken,
     startRotation,
     checkConnection,
     reconnectDevice,
@@ -189,16 +193,9 @@ export function OverviewPage() {
   const success = Number(stats?.success) || 0;
   const rate = stats?.success_rate;
 
-  const canRotate = Boolean(
-    device?.connected && device?.daemon_running && !rotationRunning && !rotatePending,
-  );
-  const rotateDisabledReason = rotationRunning
-    ? t('status.rotation.disabled.running')
-    : !device?.connected
-      ? t('status.rotation.disabled.noDevice')
-      : !device?.daemon_running
-        ? t('status.rotation.disabled.daemon')
-        : '';
+  const availability = rotateAvailability(status, rotatePending);
+  const canRotate = availability.canRotate;
+  const rotateDisabledReason = availability.reasonKey ? t(availability.reasonKey) : '';
 
   const stepClasses = rotationStepClasses(rotation, rotationTrace.id, rotationTrace.lastStep);
 
@@ -251,13 +248,6 @@ export function OverviewPage() {
     }
   }
 
-  let autoNextSummary = t('overview.autoNextOff');
-  if (autoEnabled) {
-    autoNextSummary = autoNextAt
-      ? t('overview.autoNextIn', { countdown: formatCountdown(autoNextAt, now) })
-      : t('overview.autoNextWaiting');
-  }
-
   const autoChecked = autoChoice ?? autoEnabled;
   const autoBusy = autoPending || autoChoice !== null;
 
@@ -297,6 +287,20 @@ export function OverviewPage() {
 
   const recentHistory = (status?.history ?? []).slice(0, 5);
   const recentLogs = logs.slice(-6);
+
+  const batteryStatusKeys: Record<string, string> = {
+    charging: 'status.battery.charging',
+    discharging: 'status.battery.discharging',
+    not_charging: 'status.battery.notCharging',
+    full: 'status.battery.full',
+    unknown: 'status.battery.unknown',
+  };
+  const battery = device?.battery;
+  const chargeStatusLabel = battery?.charging_disabled
+    ? t('status.battery.paused')
+    : battery?.status
+      ? t(batteryStatusKeys[battery.status] ?? 'status.battery.unknown')
+      : '—';
 
   return (
     <section className="page" data-page="overview" aria-labelledby="page-title">
@@ -404,24 +408,27 @@ export function OverviewPage() {
               </CardTitle>
             </div>
             <CardAction>
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="switch-row">
-                  <div>
-                    <p className="switch-label" id="auto-toggle-label">
-                      {t('settings.autoLabel')}
-                    </p>
-                    <p className="meta-text">{autoNextInline}</p>
-                    <p className="meta-text">
-                      {t('common.minutesValue', { count: autoInterval })}
-                    </p>
-                  </div>
-                  <Switch
-                    checked={autoChecked}
-                    disabled={autoBusy}
-                    aria-labelledby="auto-toggle-label"
-                    onCheckedChange={(checked) => void handleAutoToggle(checked)}
-                  />
-                </div>
+              <div className="switch-row">
+                <label className="cursor-pointer" htmlFor="auto-toggle">
+                  <span className="switch-label block" id="auto-toggle-label">
+                    {t('settings.autoLabel')}
+                  </span>
+                  <span className="meta-text block">
+                    {autoEnabled ? autoNextInline : t('common.off')}
+                  </span>
+                  {autoEnabled ? (
+                    <span className="meta-text block">
+                      {t('overview.rotateEvery', { count: autoInterval })}
+                    </span>
+                  ) : null}
+                </label>
+                <Switch
+                  id="auto-toggle"
+                  checked={autoChecked}
+                  disabled={autoBusy}
+                  aria-labelledby="auto-toggle-label"
+                  onCheckedChange={(checked) => void handleAutoToggle(checked)}
+                />
               </div>
             </CardAction>
           </CardHeader>
@@ -447,22 +454,24 @@ export function OverviewPage() {
             ))}
           </ol>
 
-          <Progress
-            className="mt-3"
-            max={100}
-            value={progress}
-            tone={rotationSucceeded ? 'success' : rotationFailed ? 'error' : 'default'}
-            aria-label={t('overview.rotationProgress')}
-          >
-            {Math.round(progress)}%
-          </Progress>
+          {rotationRunning || progress > 0 ? (
+            <Progress
+              className="mt-3"
+              max={100}
+              value={progress}
+              tone={rotationSucceeded ? 'success' : rotationFailed ? 'error' : 'default'}
+              aria-label={t('overview.rotationProgress')}
+            />
+          ) : null}
 
           <CardFooter>
-            <span className="meta-text">{autoNextSummary}</span>
+            <Link className="text-link" to="/settings?section=schedule">
+              {t('overview.changeSchedule')}
+            </Link>
             <Button
               loading={rotatePending}
-              disabled={!canRotate || !tokenAvailable}
-              title={!tokenAvailable ? t('apiDocs.cardDisabled') : rotateDisabledReason}
+              disabled={!canRotate}
+              title={rotateDisabledReason}
               onClick={() => void startRotation()}
             >
               {rotatePending ? null : <Icon name="refresh" />}
@@ -473,27 +482,27 @@ export function OverviewPage() {
       </div>
 
       <div className="stat-grid">
-        <Card render={<article />} className="px-5 py-4">
+        <Card render={<article />} className="px-5 py-4 max-[520px]:px-3 max-[520px]:py-3">
           <div className="stat-head">
             <span className="stat-label">{t('overview.rotationsToday')}</span>
             <Icon name="refresh" />
           </div>
           <p className="stat-value">{Number(stats?.today) || 0}</p>
-          <p className="stat-hint">{t('common.rotations', { count: total })}</p>
+          <p className="stat-hint">{t('overview.rotationsAllTime', { count: total })}</p>
         </Card>
-        <Card render={<article />} className="px-5 py-4">
+        <Card render={<article />} className="px-5 py-4 max-[520px]:px-3 max-[520px]:py-3">
           <div className="stat-head">
-            <span className="stat-label">{t('overview.rotationRate')}</span>
+            <span className="stat-label">{t('overview.rotationRateAllTime')}</span>
             <Icon name="check" />
           </div>
           <p className="stat-value">{rate == null ? '—' : `${rate}%`}</p>
           <p className="stat-hint">
             {total
-              ? t('common.successCount', { success, total })
+              ? t('overview.successCountAllTime', { success, total })
               : t('overview.noData')}
           </p>
         </Card>
-        <Card render={<article />} className="px-5 py-4">
+        <Card render={<article />} className="px-5 py-4 max-[520px]:px-3 max-[520px]:py-3">
           <div className="stat-head">
             <span className="stat-label">{t('overview.sessionUptime')}</span>
             <Icon name="clock" />
@@ -501,7 +510,7 @@ export function OverviewPage() {
           <p className="stat-value">{device?.since ? formatDuration(uptime) : '—'}</p>
           <p className="stat-hint">{uptimeHint}</p>
         </Card>
-        <Card render={<article />} className="px-5 py-4">
+        <Card render={<article />} className="px-5 py-4 max-[520px]:px-3 max-[520px]:py-3">
           <div className="stat-head">
             <span className="stat-label">{t('overview.dataUsedToday')}</span>
             <Icon name="signal" />
@@ -680,6 +689,9 @@ export function OverviewPage() {
           <TokenRow
             value={`${app?.dashboard_url || window.location.origin}/api/rotate?token=${token ?? ''}`}
             available={tokenAvailable}
+            loading={tokenLoading}
+            error={tokenError}
+            onRetry={() => refreshToken()}
           />
 
           <p className="meta-text mt-3">{t('apiDocs.cardNoteToken')}</p>
@@ -763,6 +775,24 @@ export function OverviewPage() {
                   ) : null}
                 </dd>
               </div>
+              <div>
+                <dt>{t('device.batteryTemperature')}</dt>
+                <dd className="font-semibold">
+                  {device.battery.temperature != null ? `${device.battery.temperature}°C` : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('device.chargeStatus')}</dt>
+                <dd>{chargeStatusLabel}</dd>
+              </div>
+              <div>
+                <dt>{t('status.battery.thermalProtection')}</dt>
+                <dd>
+                  {device.battery.warning_level === 'danger'
+                    ? t('status.battery.protectionActive')
+                    : t('status.battery.protectionAuto')}
+                </dd>
+              </div>
             </dl>
           ) : (
             <p className="meta-text">{t('overview.noBatteryInfo')}</p>
@@ -787,7 +817,7 @@ export function OverviewPage() {
           </CardHeader>
           {/* The compact table drops the ISP column on small screens. */}
           {recentHistory.length > 0 ? (
-            <Table className="max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden">
+            <Table className="max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden max-[640px]:[&_td]:whitespace-normal max-[640px]:[&_th]:whitespace-normal max-[640px]:[&_td]:px-1.5 max-[640px]:[&_th]:px-1.5">
               <TableCaption className="visually-hidden">
                 {t('overview.recentHistoryCaption')}
               </TableCaption>
@@ -824,12 +854,13 @@ export function OverviewPage() {
               </Link>
             </CardAction>
           </CardHeader>
-          <LogList items={recentLogs} compact ariaLabel={t('logs.recentAriaLabel')} />
-          {recentLogs.length === 0 ? (
+          {recentLogs.length > 0 ? (
+            <LogList items={recentLogs} compact ariaLabel={t('logs.recentAriaLabel')} />
+          ) : (
             <div className="empty-inline">
               <p>{t('overview.noLogs')}</p>
             </div>
-          ) : null}
+          )}
         </Card>
       </div>
     </section>

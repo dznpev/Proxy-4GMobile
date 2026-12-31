@@ -35,12 +35,49 @@ export function deviceNavState(device: DeviceInfo | null | undefined): string {
   return 'off';
 }
 
+export interface RotateAvailability {
+  canRotate: boolean;
+  /** Translation key explaining why rotation is unavailable; empty when ready. */
+  reasonKey: string;
+}
+
+/**
+ * Single source of truth for whether "Rotate IP" can start right now. Every
+ * surface (topbar, overview card, history empty state) uses this rule so the
+ * button never disagrees with itself.
+ */
+export function rotateAvailability(
+  status: StatusResponse | null,
+  rotatePending: boolean,
+): RotateAvailability {
+  const device = status?.device;
+  if (status?.rotation?.running || rotatePending) {
+    return { canRotate: false, reasonKey: 'status.rotation.disabled.running' };
+  }
+  if (!device?.connected) {
+    return { canRotate: false, reasonKey: 'status.rotation.disabled.noDevice' };
+  }
+  if (!device?.daemon_running) {
+    return { canRotate: false, reasonKey: 'status.rotation.disabled.daemon' };
+  }
+  return { canRotate: true, reasonKey: '' };
+}
+
 export function statusSummary(
   status: StatusResponse | null,
   t: Translate,
 ): ToneLabel {
   const device = status?.device;
   const proxy = status?.proxy;
+  const rotation = status?.rotation;
+  if (rotation?.running) {
+    const progress = Math.max(0, Math.min(100, Math.round(Number(rotation.progress) || 0)));
+    return {
+      tone: 'info',
+      label: t('status.summary.rotating', { progress }),
+      icon: 'refresh',
+    };
+  }
   if (device?.status === 'ready') {
     if (proxy?.running) {
       return {

@@ -131,7 +131,7 @@ export function SidebarMenuButton({
 }): React.ReactElement {
   const defaultProps = {
     className: cn(
-      'peer/menu-button group/menu-button relative flex min-h-10 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-left text-base font-medium text-sidebar-foreground outline-none transition-[background-color,color] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground data-[active=true]:before:absolute data-[active=true]:before:inset-y-2.5 data-[active=true]:before:left-0 data-[active=true]:before:w-0.5 data-[active=true]:before:rounded-full data-[active=true]:before:bg-sidebar-accent-foreground max-[1024px]:min-h-11',
+      'peer/menu-button group/menu-button relative flex min-h-10 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-lg px-2.5 text-left text-base font-medium text-sidebar-foreground outline-none transition-[background-color,color] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground max-[1024px]:min-h-11',
       className,
     ),
     'data-active': isActive,

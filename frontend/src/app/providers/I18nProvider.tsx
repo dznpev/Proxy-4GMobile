@@ -53,10 +53,17 @@ export interface I18nContextValue {
 
 export const I18nContext = createContext<I18nContextValue | null>(null);
 
-export function I18nProvider({ children }: { children: ReactNode }) {
+export function I18nProvider({
+  children,
+  initialLocale,
+}: {
+  children: ReactNode;
+  /** Locale resolved before the first paint (see main.tsx). */
+  initialLocale?: Locale;
+}) {
   const storedLocaleRef = useRef<Locale | null>(readStoredLocale());
   const [locale, setLocaleState] = useState<Locale>(
-    () => storedLocaleRef.current ?? DEFAULT_LOCALE,
+    () => initialLocale ?? storedLocaleRef.current ?? DEFAULT_LOCALE,
   );
 
   // Keep non-React formatters (dates, relative times, durations) in sync with
@@ -66,7 +73,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   // Adopt the backend language on first run, but never override an explicit
   // local choice (for example a switch made while the backend was offline).
   useEffect(() => {
-    if (storedLocaleRef.current !== null) return;
+    if (initialLocale !== undefined || storedLocaleRef.current !== null) return;
     let active = true;
 
     dashboardApi
@@ -85,7 +92,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialLocale]);
 
   useEffect(() => {
     document.documentElement.lang = locale;

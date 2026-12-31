@@ -223,7 +223,8 @@ function DocsCard({ id, titleKey, children }: DocsCardProps) {
 }
 
 export function ApiDocsPage() {
-  const { status, token, tokenAvailable } = useDashboard();
+  const { status, token, tokenAvailable, tokenLoading, tokenError, refreshToken } =
+    useDashboard();
   const { t } = useI18n();
   const copy = useCopy();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -423,14 +424,11 @@ export function ApiDocsPage() {
   }));
 
   return (
-    <section className="page" data-page="api-docs" aria-labelledby="api-docs-page-title">
+    <section className="page" data-page="api-docs" aria-labelledby="page-title">
       <div className="page-lead">
         <div>
-          <h2 className="page-section-title" id="api-docs-page-title">
-            {t('apiDocs.page.title')}
-          </h2>
           <p className="page-lead-text">{t('apiDocs.page.lead')}</p>
-          <p className="meta-text">{t('apiDocs.page.urlWarning', { origin: base })}</p>
+          <p className="meta-text mt-1">{t('apiDocs.page.urlWarning', { origin: base })}</p>
         </div>
       </div>
 
@@ -443,12 +441,19 @@ export function ApiDocsPage() {
         />
         <div className="min-w-0">
           <DocsCard id="token" titleKey="apiDocs.token.title">
-            <TokenRow value={token} available={tokenAvailable} showRegenerate />
+            <TokenRow
+              value={token}
+              available={tokenAvailable}
+              loading={tokenLoading}
+              error={tokenError}
+              onRetry={() => refreshToken()}
+              showRegenerate
+            />
           </DocsCard>
 
           <DocsCard id="endpoints" titleKey="apiDocs.endpoints.title">
             <p className="meta-text mb-3">{t('apiDocs.endpoints.description')}</p>
-            <Table className="[&_td:nth-child(3)]:whitespace-normal max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden">
+            <Table className="[&_td:nth-child(3)]:whitespace-normal max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(2)]:whitespace-normal max-[640px]:[&_td:nth-child(2)]:break-all max-[640px]:[&_td:nth-child(2)]:font-mono">
               <TableCaption className="visually-hidden">
                 {t('apiDocs.endpoints.title')}
               </TableCaption>
@@ -457,7 +462,11 @@ export function ApiDocsPage() {
                   <TableHead scope="col">{t('apiDocs.endpoints.colMethod')}</TableHead>
                   <TableHead scope="col">{t('apiDocs.endpoints.colPath')}</TableHead>
                   <TableHead scope="col">{t('apiDocs.endpoints.colDescription')}</TableHead>
-                  <TableHead scope="col">{t('apiDocs.endpoints.colToken')}</TableHead>
+                  <TableHead className="max-[640px]:w-6 max-[640px]:px-1" scope="col">
+                    <span className="max-[640px]:sr-only">
+                      {t('apiDocs.endpoints.colToken')}
+                    </span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               {ENDPOINT_GROUPS.map((group) => (
@@ -485,7 +494,7 @@ export function ApiDocsPage() {
                       <TableCell className="whitespace-normal">
                         {t(row.descriptionKey)}
                       </TableCell>
-                      <TableCell className="text-center">
+                      <TableCell className="text-center max-[640px]:px-1">
                         {row.token ? (
                           <Badge tone="neutral" size="sm" icon="check">
                             <span className="visually-hidden">
@@ -533,7 +542,7 @@ export function ApiDocsPage() {
             <SegmentedControl
               role="group"
               aria-label={t('apiDocs.examples.tabsLabel')}
-              className="max-w-full justify-start overflow-x-auto max-[640px]:w-full"
+              className="max-w-full flex-wrap justify-start gap-1 border-transparent bg-transparent p-0 max-[640px]:w-full"
             >
               {examples.map((example, index) => {
                 const active = index === exampleIndex;
@@ -542,7 +551,7 @@ export function ApiDocsPage() {
                     key={example.command}
                     data-checked={active ? '' : undefined}
                     aria-pressed={active ? 'true' : 'false'}
-                    className="max-[640px]:flex-1"
+                    className="max-[640px]:h-auto max-[640px]:min-h-10 max-[640px]:grow max-[640px]:basis-[calc(50%-4px)] max-[640px]:whitespace-normal max-[640px]:py-1 max-[640px]:leading-snug"
                     onClick={() => setExampleIndex(index)}
                   >
                     {t(example.labelKey)}

@@ -68,12 +68,18 @@ export function Banners() {
   const { t } = useI18n();
 
   if (connection === 'offline') {
+    const errorText = statusError
+      ? statusError.message ||
+        (statusError.key
+          ? t(statusError.key, { status: statusError.status ?? 0 })
+          : '')
+      : '';
     return (
       <Alert className="mb-3" id="service-banner" variant="error">
         <Icon name="alert" />
         <AlertTitle>{t('banners.serviceTitle')}</AlertTitle>
         <AlertDescription>
-          {statusError || t('banners.serviceFallback')}
+          {errorText || t('banners.serviceFallback')}
         </AlertDescription>
         <AlertAction>
           <Button

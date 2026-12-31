@@ -30,6 +30,30 @@ function interpolate(
   });
 }
 
+const PLURAL_RULES: Record<Locale, Intl.PluralRules> = {
+  en: new Intl.PluralRules('en'),
+  vi: new Intl.PluralRules('vi'),
+};
+
+/**
+ * Looks up a key for a locale, preferring `key_one` / `key_other` when the
+ * caller passes a numeric `count` so English singulars read correctly.
+ */
+function lookupLocalized(
+  locale: Locale,
+  keyPath: string,
+  params?: Record<string, string | number>,
+): string | null {
+  if (params && typeof params.count === 'number') {
+    const rule = PLURAL_RULES[locale].select(params.count);
+    const plural =
+      lookup(CATALOGS[locale], `${keyPath}_${rule}`) ??
+      lookup(CATALOGS[locale], `${keyPath}_other`);
+    if (plural !== null) return plural;
+  }
+  return lookup(CATALOGS[locale], keyPath);
+}
+
 /** Resolves a dot-path key for a locale, falling back to English and then the key. */
 export function translate(
   locale: Locale,
@@ -37,8 +61,8 @@ export function translate(
   params?: Record<string, string | number>,
 ): string {
   const template =
-    lookup(CATALOGS[locale], keyPath) ??
-    lookup(CATALOGS[DEFAULT_LOCALE], keyPath) ??
+    lookupLocalized(locale, keyPath, params) ??
+    lookupLocalized(DEFAULT_LOCALE, keyPath, params) ??
     keyPath;
   return interpolate(template, params);
 }
