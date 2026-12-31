@@ -145,6 +145,8 @@ class _DashboardHandler(BaseHTTPRequestHandler):
                 self._json(200, self.service.history_payload())
             elif path == "/api/settings":
                 self._json(200, self.service.settings_payload())
+            elif path == "/api/devices":
+                self._json(200, self.service.devices_payload())
             elif path == "/api/rotate":
                 self._handle_rotate_get(parse_qs(parsed.query))
             elif path == "/api/token":
@@ -233,6 +235,9 @@ class _DashboardHandler(BaseHTTPRequestHandler):
             elif path == "/api/device/reconnect":
                 payload = self.service.reconnect_device()
                 self._json(202, {"ok": True, **payload})
+            elif path == "/api/device/select":
+                payload = self.service.select_device(body.get("serial"))
+                self._json(200, {"ok": True, **payload})
             elif path == "/api/device/battery/charge":
                 enabled = body.get("enabled", True)
                 payload = self.service.set_device_charging(bool(enabled))

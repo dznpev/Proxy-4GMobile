@@ -961,6 +961,76 @@ class DashboardServerTests(unittest.TestCase):
         self.assertIn("data_usage", payload)
         self.assertEqual(payload["data_usage"]["today_total_bytes"], 0)
 
+    def test_devices_list_reports_demo_device_and_lock_state(self) -> None:
+        self.service.select_device(None)
+        status, payload = self.json_request("/api/devices")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["items"][0]["serial"], "DEMO-4G-01")
+        self.assertFalse(payload["locked"])
+
+        status, payload = self.json_request(
+            "/api/device/select",
+            method="POST",
+            payload={"serial": "DEMO-4G-01"},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["locked"])
+        self.assertEqual(payload["selected_serial"], "DEMO-4G-01")
+        stored = json.loads(
+            self.config.settings_path.read_text(encoding="utf-8")
+        )
+        self.assertEqual(stored["device_serial"], "DEMO-4G-01")
+        self.service.select_device(None)
+
+    def test_device_select_null_clears_lock(self) -> None:
+        self.json_request(
+            "/api/device/select",
+            method="POST",
+            payload={"serial": "DEMO-4G-01"},
+        )
+        status, payload = self.json_request(
+            "/api/device/select", method="POST", payload={"serial": None}
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(payload["locked"])
+        self.assertEqual(payload["selected_serial"], "")
+
+    def test_device_select_rejects_invalid_payload(self) -> None:
+        for invalid in (123, "   ", "bad serial"):
+            status, payload = self.json_request(
+                "/api/device/select",
+                method="POST",
+                payload={"serial": invalid},
+            )
+            self.assertEqual(status, 422, payload)
+
+    def test_device_select_conflict_while_rotation_running(self) -> None:
+        self.settle_rotation()
+        self.service._rotating = True
+        try:
+            status, payload = self.json_request(
+                "/api/device/select",
+                method="POST",
+                payload={"serial": "DEMO-4G-01"},
+            )
+        finally:
+            self.service._rotating = False
+        self.assertEqual(status, 409, payload)
+
+    def test_settings_patch_cannot_set_device_serial(self) -> None:
+        self.service.select_device(None)
+        status, _, _ = self.request(
+            "/api/settings",
+            method="PATCH",
+            payload={"device_serial": "emulator-5554"},
+        )
+        self.assertEqual(status, 200)
+        _, devices = self.json_request("/api/devices")
+        self.assertFalse(devices["locked"])
+        _, settings = self.json_request("/api/settings")
+        self.assertNotIn("device_serial", settings["settings"])
+
     def test_unknown_api_returns_json_error(self) -> None:
         status, payload = self.json_request("/api/nope")
         self.assertEqual(status, 404)
