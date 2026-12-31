@@ -455,6 +455,79 @@ ccmni0: 1048576  100    0    0    0     0          0         0   524288       50
         self.assertEqual(service.device["status"], "disconnected")
 
 
+class RotationVerificationTests(unittest.TestCase):
+    """Rotations must keep polling long enough for 4G re-attach, not re-toggle early."""
+
+    def test_slow_4g_reattach_stays_within_first_attempt(self) -> None:
+        import time as _time
+        from backend.mobile_proxy.demo import DemoBackend
+        from backend.mobile_proxy.network import NetworkError, NetworkInfo
+
+        class CountingAdb(DemoBackend):
+            def __init__(self) -> None:
+                super().__init__()
+                self.airplane_toggles = 0
+
+            def shell(self, serial: str, command: str, *, timeout: float = 15) -> str:
+                if "airplane-mode" in command.lower():
+                    self.airplane_toggles += 1
+                return super().shell(serial, command, timeout=timeout)
+
+        class SlowReattachChecker:
+            def __init__(self) -> None:
+                self.fail_remaining = 0
+                self.calls = 0
+                self.ip = "198.51.100.11"
+
+            def check(self, proxy_port: int) -> NetworkInfo:
+                self.calls += 1
+                if self.fail_remaining > 0:
+                    self.fail_remaining -= 1
+                    raise NetworkError(
+                        "Proxy chưa có kết nối Internet (4G đang kết nối lại)."
+                    )
+                return NetworkInfo(
+                    ip=self.ip,
+                    isp="Test ISP",
+                    city="Test City",
+                    region="Test Region",
+                    country="Testland",
+                    latency_ms=10,
+                    checked_at=_time.time(),
+                )
+
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        config = AppConfig(
+            proxy_port=18080,
+            control_port=18081,
+            data_dir=Path(temporary.name),
+            demo=True,
+        )
+        adb = CountingAdb()
+        checker = SlowReattachChecker()
+        service = MobileProxyService(
+            config,
+            demo=True,
+            adb=adb,
+            checker=checker,
+            echo_logs=False,
+            time_scale=0.05,
+        )
+        service.start(monitor=False, auto_rotate=False)
+        self.addCleanup(service.stop)
+        checker.calls = 0
+        checker.fail_remaining = 10
+        checker.ip = "198.51.100.77"
+
+        rotation = service.rotate(trigger="manual", wait=True)
+
+        self.assertEqual(rotation["status"], "success")
+        self.assertNotEqual(rotation["new_ip"], rotation["old_ip"])
+        # 10 failed verifications (~15 s of scaled polling) must still fit in
+        # the first attempt; toggling airplane mode again would be a reset.
+        self.assertEqual(adb.airplane_toggles, 2)
+        self.assertEqual(checker.calls, 11)
 
 
 if __name__ == "__main__":

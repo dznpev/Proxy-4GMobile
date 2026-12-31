@@ -54,8 +54,8 @@ MAX_BODY_BYTES = 64 * 1024
 # a single round-trip. The wait is bounded so a hung device never pins a
 # dashboard thread past the idle timeout, and the socket timeout is longer than
 # the wait so the handler gets to answer instead of the client dropping first.
-ROTATE_WAIT_TIMEOUT = 60.0
-ROTATE_SOCKET_TIMEOUT = 90.0
+ROTATE_WAIT_TIMEOUT = 90.0
+ROTATE_SOCKET_TIMEOUT = 120.0
 
 # Client-side disconnects are normal traffic, not server faults. socketserver's
 # default handle_error prints a full traceback for any exception, which turns a

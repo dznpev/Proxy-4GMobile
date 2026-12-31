@@ -27,6 +27,11 @@ from .storage import (
     validate_settings,
 )
 
+# How long one rotation attempt waits for 4G to re-attach and the public IP
+# to verify. Real phones/carriers often need 10-20 s after airplane mode is
+# turned off; 25 s leaves headroom before the second toggle cycle.
+VERIFY_POLL_SECONDS = 25.0
+
 
 class ServiceError(RuntimeError):
     http_status = 400
@@ -990,7 +995,7 @@ class MobileProxyService:
                     )
 
                     # Adaptive polling loop: allow time for 4G radio negotiation & DNS resolution
-                    poll_deadline = time.time() + (12.0 * self.time_scale)
+                    poll_deadline = time.time() + (VERIFY_POLL_SECONDS * self.time_scale)
                     info = None
                     while time.time() < poll_deadline and not self._stop.is_set():
                         try:
