@@ -183,6 +183,7 @@ Dashboard vẫn ở `http://127.0.0.1:8081`, trạng thái demo được đánh 
 | `--control-port` | `8081` | Cổng dashboard và JSON API. |
 | `--host` | `127.0.0.1` | Địa chỉ bind dashboard. Chỉ đổi khi hiểu rõ rủi ro bảo mật. |
 | `--adb` | `adb` | Đường dẫn tới file thực thi ADB. |
+| `--device` | - | Khóa proxy vào một serial thiết bị ADB cho phiên chạy này (ghi đè lựa chọn đã lưu trên trang Thiết bị). |
 | `--data-dir` | `data/` | Thư mục lưu `settings.json`, `history.json` và `usage.json`. |
 | `--headless` | tắt | Không đọc lệnh bàn phím; chỉ chạy dashboard và dịch vụ nền. |
 | `--open` | tắt | Tự mở dashboard trong trình duyệt mặc định. |
@@ -197,6 +198,7 @@ Có thể cấu hình bằng biến môi trường:
 | `PROXY_CONTROL_HOST` | `127.0.0.1` | Địa chỉ bind dashboard. |
 | `PROXY_DATA_DIR` | `data/` | Thư mục dữ liệu. |
 | `PROXY_ADB` | `adb` | Đường dẫn tới file thực thi ADB. |
+| `PROXY_DEVICE` | - | Khóa proxy vào một serial thiết bị ADB (giống `--device`). |
 
 Cờ dòng lệnh có độ ưu tiên cao hơn biến môi trường.
 
@@ -216,7 +218,7 @@ Khi chạy tương tác (không có `--headless`):
 | Trang | Nội dung |
 | --- | --- |
 | **Tổng quan** | Trạng thái phiên, IP hiện tại và nhà mạng, tiến trình xoay, thống kê sử dụng, lịch sử và nhật ký gần đây. |
-| **Thiết bị** | Serial, model, phiên bản Android, kiến trúc, trạng thái root, ADB, daemon, forward cổng, pin và nhiệt độ, kết nối lại và khởi động lại daemon. |
+| **Thiết bị** | Bộ chọn thiết bị liệt kê các thiết bị ADB (điện thoại/giả lập) với khóa lưu bền trong `settings.json`, serial, model, phiên bản Android, kiến trúc, trạng thái root, ADB, daemon, forward cổng, pin và nhiệt độ, kết nối lại và khởi động lại daemon. Thiết bị giả lập hiển thị nhãn **Giả lập**. |
 | **Lịch sử IP** | Bảng đầy đủ các lần xoay với bộ lọc thành công/thất bại, thời gian, IP cũ/mới, nhà mạng, vị trí, thời lượng và thao tác xóa lịch sử. |
 | **Nhật ký** | 500 dòng nhật ký gần nhất với bộ lọc mức độ, tìm kiếm, tự cuộn và xóa nhật ký. |
 | **Cài đặt** | Tự động xoay, chu kỳ, phương thức xoay, giới hạn dung lượng 4G hàng ngày, ngôn ngữ hiển thị và thư mục dữ liệu. |
@@ -244,6 +246,8 @@ Dashboard và API mặc định lắng nghe trên `127.0.0.1:8081`. Endpoint xoa
 | `GET` | `/api/logs?after=<id>&limit=<n>` | Nhật ký tăng dần. `limit` được giới hạn trong khoảng 1–500. |
 | `GET` | `/api/history` | Lịch sử xoay và thống kê tổng hợp. |
 | `GET` | `/api/settings` | Cài đặt hiện tại và các giá trị hợp lệ. |
+| `GET` | `/api/devices` | Liệt kê thiết bị ADB đang thấy (`items`: serial, model, trạng thái, `is_emulator`), kèm `selected_serial`, `active_serial` và `locked`. |
+| `POST` | `/api/device/select` | Lưu khóa thiết bị: body `{"serial": "<serial>"}` hoặc `{"serial": null}` để bỏ khóa. Trả payload thiết bị đã cập nhật; `409` khi đang xoay/kiểm tra mạng, `422` nếu dữ liệu không hợp lệ. |
 | `GET` | `/api/health` | Kiểm tra nhanh tên ứng dụng, phiên bản và cờ demo. |
 | `GET` | `/api/rotate?token=…` | Bắt đầu xoay IP. Xác thực theo thứ tự `Authorization: Bearer`, `X-Api-Token`, rồi `?token=`. Mặc định trả IP mới dạng văn bản; `format=json` trả `{ip, changed, rotation}`. `wait=1` chờ tối đa 90 giây; `wait=0` trả `202`. Phản hồi thành công `200` có `X-Ip-Changed: true|false`; thiếu token trả `401 error: token required` kèm `WWW-Authenticate: Bearer`, token sai trả `401 error: invalid token`, đang bận trả `409`. Quá thời gian trả `504` với body `error: rotation timed out`; xoay thất bại trả `502` với body `error: rotation failed: <detail>`. `POST /api/rotate` trả `405` kèm `Allow: GET`. |
 | `GET` | `/api/token` | Trả API token; chỉ cho phép loopback và không cần token. |

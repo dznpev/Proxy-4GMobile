@@ -183,6 +183,7 @@ The dashboard is still available at `http://127.0.0.1:8081`, and the demo state 
 | `--control-port` | `8081` | Dashboard and JSON API port. |
 | `--host` | `127.0.0.1` | Dashboard bind address. Change only if you understand the security risk. |
 | `--adb` | `adb` | Path to the ADB executable. |
+| `--device` | - | Lock the proxy to one ADB device serial for this session (overrides the saved Device page selection). |
 | `--data-dir` | `data/` | Directory for `settings.json`, `history.json`, and `usage.json`. |
 | `--headless` | off | Do not read keyboard commands; run the dashboard and background service only. |
 | `--open` | off | Open the dashboard in the default browser. |
@@ -197,6 +198,7 @@ Environment variables are also supported:
 | `PROXY_CONTROL_HOST` | `127.0.0.1` | Dashboard bind address. |
 | `PROXY_DATA_DIR` | `data/` | Data directory. |
 | `PROXY_ADB` | `adb` | Path to the ADB executable. |
+| `PROXY_DEVICE` | - | Lock the proxy to one ADB device serial (same as `--device`). |
 
 CLI flags take precedence over environment variables.
 
@@ -216,7 +218,7 @@ When running interactively (without `--headless`):
 | Page | Contents |
 | --- | --- |
 | **Overview** | Session status, current IP and carrier, rotation progress, usage statistics, recent history, and recent logs. |
-| **Device** | Serial, model, Android version, ABI, root status, ADB state, daemon state, port forwarding, battery and temperature controls, reconnect, and daemon restart. |
+| **Device** | Device picker listing ADB devices (phone/emulator) with a persistent lock saved in `settings.json`, serial, model, Android version, ABI, root status, ADB state, daemon state, port forwarding, battery and temperature controls, reconnect, and daemon restart. In Vietnamese, emulator devices are labelled **Giả lập**. |
 | **IP History** | Full rotation table with success/failure filters, timestamps, old/new IPs, ISP, location, duration, and clear-history action. |
 | **Logs** | The latest 500 log lines with severity filters, search, auto-scroll, and clear action. |
 | **Settings** | Automatic rotation, interval, rotation method, daily data limit, display language, and data directory. |
@@ -244,6 +246,8 @@ The dashboard and API listen on `127.0.0.1:8081` by default. The rotate endpoint
 | `GET` | `/api/logs?after=<id>&limit=<n>` | Incremental logs. `limit` is clamped to 1–500. |
 | `GET` | `/api/history` | Rotation history and aggregate statistics. |
 | `GET` | `/api/settings` | Current settings and valid option values. |
+| `GET` | `/api/devices` | List visible ADB devices (`items`: serial, model, status, `is_emulator`), plus `selected_serial`, `active_serial`, and `locked`. |
+| `POST` | `/api/device/select` | Persist the device lock: body `{"serial": "<serial>"}` or `{"serial": null}` to clear. Returns the updated device payload; `409` while rotating/checking, `422` for invalid input. |
 | `GET` | `/api/health` | Lightweight health check with app name, version, and demo flag. |
 | `GET` | `/api/rotate?token=…` | Start an IP rotation. Authenticate with `Authorization: Bearer`, `X-Api-Token`, or `?token=` (in that precedence order). Returns the new IP as plain text by default; `format=json` returns `{ip, changed, rotation}`. `wait=1` waits up to 90 seconds; `wait=0` returns `202`. Successful `200` responses include `X-Ip-Changed: true|false`; missing token returns `401 error: token required` with `WWW-Authenticate: Bearer`, wrong token returns `401 error: invalid token`, and busy returns `409`. Timeout returns `504` with body `error: rotation timed out`; rotation failure returns `502` with body `error: rotation failed: <detail>`. `POST /api/rotate` returns `405` with `Allow: GET`. |
 | `GET` | `/api/token` | Return the API token; loopback-only and requires no token. |
