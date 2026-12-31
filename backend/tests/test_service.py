@@ -714,6 +714,61 @@ class DeviceSelectionTests(unittest.TestCase):
         self.assertIn("emulator-5554", adb.pushed)
         self.assertIn("emulator-5554", adb.forwarded)
 
+    def test_clear_lock_recovers_from_stale_unplugged_device(self) -> None:
+        from backend.mobile_proxy.adb import AdbDevice
+
+        phones = [
+            AdbDevice("6d3a094", "device", "Redmi K20 Pro"),
+            AdbDevice("7a2b3c", "device", "Pixel 8"),
+        ]
+        service, adb, _ = self._make_service(phones)
+        service.select_device("6d3a094")
+        service._monitor_tick()
+        self.assertEqual(service.device["serial"], "6d3a094")
+        adb.pushed.clear()
+
+        # Phone A disappears while another physical phone B is ready.
+        adb._devices = [phones[1]]
+        for _ in range(4):
+            service._monitor_tick()
+        self.assertFalse(service.device["connected"])
+        self.assertNotIn("7a2b3c", adb.pushed)
+
+        # Clearing the lock must not stay stuck waiting for stale phone A.
+        service.select_device(None)
+        service._monitor_tick()
+        self.assertEqual(service.device["serial"], "7a2b3c")
+        self.assertIn("7a2b3c", adb.pushed)
+
+    def test_select_device_is_serialized_with_op_lock(self) -> None:
+        import threading
+
+        from backend.mobile_proxy.service import BusyError
+
+        service, _adb, config = self._make_service(self._devices())
+        holding = threading.Event()
+        release = threading.Event()
+
+        def hold_lock() -> None:
+            with service._op_lock:
+                holding.set()
+                release.wait(timeout=3)
+
+        holder = threading.Thread(target=hold_lock)
+        holder.start()
+        try:
+            self.assertTrue(holding.wait(timeout=2))
+            with self.assertRaises(BusyError):
+                service.select_device("6d3a094")
+        finally:
+            release.set()
+            holder.join(timeout=3)
+        self.assertFalse(
+            json.loads(config.settings_path.read_text(encoding="utf-8")).get(
+                "device_serial"
+            )
+        )
+
     def test_select_device_rejected_while_rotating(self) -> None:
         from backend.mobile_proxy.service import BusyError
 

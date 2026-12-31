@@ -377,47 +377,63 @@ class MobileProxyService:
         }
 
     def select_device(self, serial: str | None) -> dict[str, Any]:
-        with self._state_lock:
-            if self._rotating:
-                raise BusyError(self._t("errors.rotating"))
-            if self._network_checking:
-                raise BusyError(self._t("errors.checking_network"))
-        if serial is None:
-            cleaned: str | None = None
-        elif isinstance(serial, str):
-            cleaned = sanitize_device_serial(serial)
-            if not cleaned:
+        if not self._op_lock.acquire(blocking=False):
+            raise BusyError(self._t("errors.device_busy"))
+        try:
+            with self._state_lock:
+                if self._rotating:
+                    raise BusyError(self._t("errors.rotating"))
+                if self._network_checking:
+                    raise BusyError(self._t("errors.checking_network"))
+            if serial is None:
+                cleaned: str | None = None
+            elif isinstance(serial, str):
+                cleaned = sanitize_device_serial(serial)
+                if not cleaned:
+                    raise ValueError(
+                        self._t("validation.device_serial_invalid")
+                    )
+            else:
                 raise ValueError(self._t("validation.device_serial_invalid"))
-        else:
-            raise ValueError(self._t("validation.device_serial_invalid"))
 
-        with self._state_lock:
-            self.settings["device_serial"] = cleaned or ""
-            self._settings_store.save(self.settings)
-            current_serial = self.device.get("serial")
+            with self._state_lock:
+                self.settings["device_serial"] = cleaned or ""
+                self._settings_store.save(self.settings)
+                current_serial = self.device.get("serial")
+                current_ready = bool(
+                    self.device.get("connected")
+                    and self.device.get("status") == "ready"
+                )
 
-        if cleaned is None:
-            self.events.add(
-                "info", self._t("device.selection_cleared"), source="settings"
-            )
-        else:
-            self.events.add(
-                "info",
-                self._t("device.selection_locked", serial=cleaned),
-                source="settings",
-            )
+            if cleaned is None:
+                self.events.add(
+                    "info",
+                    self._t("device.selection_cleared"),
+                    source="settings",
+                )
+            else:
+                self.events.add(
+                    "info",
+                    self._t("device.selection_locked", serial=cleaned),
+                    source="settings",
+                )
 
-        detach = False
-        if cleaned is not None and cleaned != current_serial:
-            detach = True
-        elif cleaned is None and current_serial:
-            if current_serial.startswith("emulator-") or self._emulator_cache.get(
-                current_serial, False
-            ):
+            detach = False
+            if cleaned is not None and cleaned != current_serial:
                 detach = True
-        if detach:
-            self._detach_current_device()
-        return self.devices_payload()
+            elif cleaned is None and current_serial:
+                is_emulator = current_serial.startswith(
+                    "emulator-"
+                ) or self._emulator_cache.get(current_serial, False)
+                # Detach a stale/disconnected device (or an emulator) so the
+                # next tick can pick a ready physical device automatically.
+                if is_emulator or not current_ready:
+                    detach = True
+            if detach:
+                self._detach_current_device()
+            return self.devices_payload()
+        finally:
+            self._op_lock.release()
 
     def _detach_current_device(self) -> None:
         with self._state_lock:
