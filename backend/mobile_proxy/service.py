@@ -351,12 +351,21 @@ class MobileProxyService:
         self._emulator_cache[device.serial] = is_emulator
         return is_emulator
 
+    @staticmethod
+    def _visible_device_status(adb_status: str) -> str:
+        """Map raw ADB device states to the dashboard's device-status vocabulary."""
+        if adb_status == "device":
+            return "ready"
+        if adb_status == "offline":
+            return "disconnected"
+        return adb_status or "disconnected"
+
     def _refresh_visible_devices(self, devices: list[AdbDevice]) -> None:
         entries = [
             {
                 "serial": device.serial,
                 "model": device.model,
-                "status": device.status,
+                "status": self._visible_device_status(device.status),
                 "is_emulator": self._entry_is_emulator(device),
             }
             for device in devices

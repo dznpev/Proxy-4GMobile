@@ -63,6 +63,7 @@ interface DashboardContextValue {
   autoPending: boolean;
   devices: AdbDeviceInfo[];
   selectedSerial: string;
+  activeSerial: string | null;
   devicesLocked: boolean;
   selectingDevice: boolean;
   token: string | null;
@@ -117,6 +118,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [autoPending, setAutoPending] = useState(false);
   const [devices, setDevices] = useState<AdbDeviceInfo[]>([]);
   const [selectedSerial, setSelectedSerial] = useState('');
+  const [activeSerial, setActiveSerial] = useState<string | null>(null);
   const [devicesLocked, setDevicesLocked] = useState(false);
   const [selectingDevice, setSelectingDevice] = useState(false);
   const [token, setToken] = useState<string | null>(null);
@@ -280,6 +282,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         const payload = await dashboardApi.devices();
         setDevices(Array.isArray(payload.items) ? payload.items : []);
         setSelectedSerial(payload.selected_serial || '');
+        setActiveSerial(payload.active_serial ?? null);
         setDevicesLocked(Boolean(payload.locked));
         return true;
       } catch (error) {
@@ -611,6 +614,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         const response = await dashboardApi.selectDevice(serial);
         setDevices(Array.isArray(response.items) ? response.items : []);
         setSelectedSerial(response.selected_serial || '');
+        setActiveSerial(response.active_serial ?? null);
         setDevicesLocked(Boolean(response.locked));
         showToast('success', t('device.selection.savedToast'));
         await loadStatus();
@@ -940,6 +944,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       autoPending,
       devices,
       selectedSerial,
+      activeSerial,
       devicesLocked,
       selectingDevice,
       token,
@@ -971,6 +976,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       devices,
       devicesLocked,
       selectedSerial,
+      activeSerial,
       selectingDevice,
       refreshDevices,
       selectDevice,

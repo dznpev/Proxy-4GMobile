@@ -597,6 +597,8 @@ class DeviceSelectionTests(unittest.TestCase):
         self.assertTrue(by_serial["emulator-5554"]["is_emulator"])
         self.assertFalse(by_serial["6d3a094"]["is_emulator"])
         self.assertEqual(by_serial["6d3a094"]["model"], "Redmi K20 Pro")
+        self.assertEqual(by_serial["6d3a094"]["status"], "ready")
+        self.assertEqual(by_serial["emulator-5554"]["status"], "ready")
 
     def test_only_emulator_does_not_auto_connect_but_is_listed(self) -> None:
         from backend.mobile_proxy.adb import AdbDevice

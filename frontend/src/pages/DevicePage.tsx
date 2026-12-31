@@ -35,6 +35,7 @@ export function DevicePage() {
     setDeviceCharging,
     devices,
     selectedSerial,
+    activeSerial,
     devicesLocked,
     selectingDevice,
     selectDevice,
@@ -153,7 +154,8 @@ export function DevicePage() {
             </p>
           ) : (
             devices.map((item) => {
-              const selected = selectedSerial === item.serial;
+              const isActive = activeSerial === item.serial;
+              const selected = selectedSerial === item.serial || isActive;
               const statusKey =
                 DEVICE_STATUS_KEYS[item.status] ?? 'status.device.disconnected';
               const disabled = rotationRunning || selectingDevice;
@@ -163,7 +165,7 @@ export function DevicePage() {
                   className={cn(
                     'flex flex-wrap items-center gap-3 rounded-[9px] border px-3.5 py-3',
                     selected
-                      ? 'border-foreground bg-(--surface-raised) shadow-[inset_3px_0_0_var(--accent)]'
+                      ? 'border-foreground bg-(--surface-raised)'
                       : 'border-border bg-card',
                   )}
                 >
