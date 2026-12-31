@@ -43,11 +43,11 @@
 
 .log-entry {
   display: grid;
-  grid-template-columns: 54px 64px minmax(0, 1fr);
+  grid-template-columns: 62px 58px minmax(0, 1fr);
   gap: var(--space-3);
   align-items: baseline;
   padding: 2px 0;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-md);
   line-height: 1.7;
 }
 
@@ -57,7 +57,7 @@
 }
 
 .log-level {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;

@@ -53,6 +53,24 @@ export interface DeviceInfo {
   battery?: BatteryInfo | null;
 }
 
+export interface AdbDeviceInfo {
+  serial: string;
+  model: string;
+  status: DeviceStatus;
+  is_emulator: boolean;
+}
+
+export interface DevicesResponse {
+  items: AdbDeviceInfo[];
+  selected_serial: string;
+  active_serial: string | null;
+  locked: boolean;
+}
+
+export interface SelectDeviceResponse extends DevicesResponse {
+  ok: true;
+}
+
 export interface ProxyInfo {
   running: boolean;
   forwarded: boolean;
@@ -201,6 +219,13 @@ export interface SettingsResponse {
 export interface RotateResponse {
   ok: true;
   rotation: RotationInfo;
+}
+
+export interface TokenInfo {
+  ok: true;
+  token: string;
+  rotate_url: string;
+  rotate_url_with_token: string;
 }
 
 export interface CheckResponse {

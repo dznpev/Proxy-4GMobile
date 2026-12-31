@@ -20,12 +20,23 @@ function fallbackCopy(text: string): boolean {
   return copied;
 }
 
+export interface CopyOptions {
+  /** Never repeat the copied value in the toast (secrets/tokens). */
+  sensitive?: boolean;
+  /** Override the toast description when the copied value should not be shown. */
+  description?: string;
+}
+
 export function useCopy() {
   const { showToast } = useToast();
   const { t } = useI18n();
 
   return useCallback(
-    async (text: string, label = t('actions.copied')) => {
+    async (
+      text: string,
+      label = t('actions.copied'),
+      options: CopyOptions = {},
+    ) => {
       let copied = false;
       try {
         if (navigator.clipboard && window.isSecureContext) {
@@ -38,7 +49,10 @@ export function useCopy() {
       if (!copied) copied = fallbackCopy(text);
 
       if (copied) {
-        showToast('success', label, text, 3500);
+        const description = options.sensitive
+          ? ''
+          : options.description ?? text;
+        showToast('success', label, description, 3500);
       } else {
         showToast(
           'error',

@@ -28,4 +28,15 @@
   width: 17px;
   height: 17px;
 }
+
+/* Compact inline action used inside table cells and detail lists. */
+.icon-btn-sm {
+  width: 24px;
+  height: 24px;
+}
+
+.icon-btn-sm .icon {
+  width: 14px;
+  height: 14px;
+}
 }

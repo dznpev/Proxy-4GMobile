@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/button';
@@ -13,6 +14,15 @@ import { useI18n } from '../app/providers/I18nProvider';
 import { DEVICE_STATUS_KEYS } from '../lib/constants';
 import { formatClock, formatDuration } from '../lib/format';
 import { deviceTone } from '../lib/status';
+import { cn } from '../lib/utils';
+
+function adbStatusTone(status: string) {
+  if (status === 'ready') return 'success' as const;
+  if (status === 'preparing') return 'info' as const;
+  if (status === 'unauthorized') return 'warning' as const;
+  if (status === 'error' || status === 'adb-missing') return 'danger' as const;
+  return 'neutral' as const;
+}
 
 export function DevicePage() {
   const {
@@ -24,6 +34,12 @@ export function DevicePage() {
     reconnectDevice,
     restartProxy,
     setDeviceCharging,
+    devices,
+    selectedSerial,
+    activeSerial,
+    devicesLocked,
+    selectingDevice,
+    selectDevice,
   } = useDashboard();
   const { t } = useI18n();
 
@@ -32,6 +48,17 @@ export function DevicePage() {
   const proxy = status?.proxy;
   const battery = device?.battery;
   const rotationRunning = Boolean(status?.rotation?.running);
+
+  // Setup and troubleshooting stay open when the device needs attention, and
+  // collapse out of the way once it is ready.
+  const deviceReady = device?.status === 'ready';
+  const [setupOpen, setSetupOpen] = useState(!deviceReady);
+  const [troubleshootOpen, setTroubleshootOpen] = useState(!deviceReady);
+  useEffect(() => {
+    const open = device?.status !== 'ready';
+    setSetupOpen(open);
+    setTroubleshootOpen(open);
+  }, [device?.status]);
 
   const tone = deviceTone(device);
   const deviceStatusKey =
@@ -95,15 +122,133 @@ export function DevicePage() {
       : '';
 
   return (
-    <section className="page" data-page="device" aria-labelledby="device-page-title">
+    <section className="page" data-page="device" aria-labelledby="page-title">
       <div className="page-lead">
-        <div>
-          <h2 className="page-section-title" id="device-page-title">
-            {t('device.title')}
-          </h2>
-          <p className="page-lead-text">{t('device.lead')}</p>
-        </div>
+        <p className="page-lead-text">{t('device.lead')}</p>
       </div>
+
+      <Card
+        render={<section />}
+        className="mb-4 border-(--border-control)"
+        aria-labelledby="device-selection-title"
+      >
+        <CardHeader>
+          <div>
+            <p className="eyebrow">{t('device.selection.eyebrow')}</p>
+            <CardTitle render={<h2 />} id="device-selection-title">
+              {t('device.selection.title')}
+            </CardTitle>
+          </div>
+          <CardAction>
+            <Badge
+              tone={devicesLocked ? 'success' : 'neutral'}
+              label={
+                devicesLocked
+                  ? t('device.selection.locked', { serial: selectedSerial })
+                  : t('device.selection.automaticBadge')
+              }
+            />
+          </CardAction>
+        </CardHeader>
+        <p className="text-[12px] leading-relaxed text-muted-foreground">
+          {t('device.selection.description')}
+        </p>
+
+        <div
+          className="mt-3.5 flex flex-col gap-1"
+          role="radiogroup"
+          aria-labelledby="device-selection-title"
+        >
+          {devices.length === 0 ? (
+            <p className="rounded-lg bg-(--surface-raised) px-3.5 py-3 text-[12px] text-muted-foreground">
+              {t('device.selection.empty')}
+            </p>
+          ) : (
+            devices.map((item) => {
+              const isActive = activeSerial === item.serial;
+              const selected = selectedSerial === item.serial || isActive;
+              const statusKey =
+                DEVICE_STATUS_KEYS[item.status] ?? 'status.device.disconnected';
+              const disabled = rotationRunning || selectingDevice;
+              return (
+                <button
+                  key={item.serial}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={disabled}
+                  className={cn(
+                    'flex w-full flex-wrap items-center gap-3 rounded-[9px] px-3 py-3 text-left outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring) disabled:cursor-not-allowed disabled:opacity-70',
+                    selected ? 'bg-(--surface-sunken)' : 'hover:bg-(--surface-raised)',
+                  )}
+                  onClick={() => {
+                    if (!selected && !disabled) void selectDevice(item.serial);
+                  }}
+                >
+                  <span
+                    className={cn(
+                      'grid size-8 flex-none place-items-center rounded-lg',
+                      selected
+                        ? 'bg-foreground text-background'
+                        : 'bg-muted text-muted-foreground',
+                    )}
+                    aria-hidden="true"
+                  >
+                    <Icon name="phone" className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5 font-semibold">
+                      <span>{item.model || item.serial}</span>
+                      <Badge
+                        tone={adbStatusTone(item.status)}
+                        label={t(statusKey)}
+                      />
+                      <Badge
+                        tone={item.is_emulator ? 'info' : 'neutral'}
+                        label={
+                          item.is_emulator
+                            ? t('device.selection.kindEmulator')
+                            : t('device.selection.kindPhone')
+                        }
+                      />
+                    </span>
+                    <span className="mono mt-0.5 block text-[12px] text-muted-foreground">
+                      {item.serial}
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      'pointer-events-none inline-flex h-9 shrink-0 items-center justify-center rounded-lg border px-3 text-sm font-semibold',
+                      selected
+                        ? 'border-transparent bg-primary text-primary-foreground'
+                        : 'border-border bg-card text-foreground',
+                    )}
+                  >
+                    {selected
+                      ? t('device.selection.inUse')
+                      : t('device.selection.use')}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        <CardFooter className="mt-3.5 flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+          <span className="flex max-w-2xl items-start gap-1.5 text-[12px] leading-relaxed text-muted-foreground">
+            <Icon name="alert" className="mt-0.5 size-3.5 shrink-0" />
+            <span>{t('device.selection.hint')}</span>
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={rotationRunning || selectingDevice}
+            onClick={() => void selectDevice(null)}
+          >
+            {t('device.selection.automatic')}
+          </Button>
+        </CardFooter>
+      </Card>
 
       <div className="grid-2">
         <Card render={<article />} aria-labelledby="device-info-title">
@@ -180,6 +325,7 @@ export function DevicePage() {
               </dd>
             </div>
           </dl>
+          <p className="meta-text mt-3">{t('device.glossary')}</p>
 
           <div className="inline-alert inline-alert-danger" role="alert" hidden={!hasError}>
             <strong>{t('device.attentionTitle')}</strong>
@@ -340,8 +486,22 @@ export function DevicePage() {
                 {t('device.setupTitle')}
               </CardTitle>
             </div>
+            <CardAction>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                aria-controls="setup-body"
+                aria-expanded={setupOpen}
+                aria-label={`${setupOpen ? t('device.hideSection') : t('device.showSection')} · ${t('device.setupTitle')}`}
+                onClick={() => setSetupOpen((open) => !open)}
+              >
+                {setupOpen ? t('device.hideSection') : t('device.showSection')}
+              </Button>
+            </CardAction>
           </CardHeader>
 
+          <div hidden={!setupOpen} id="setup-body">
           <ol className="checklist">
             <li>
               <span className="check-index" aria-hidden="true">
@@ -385,33 +545,51 @@ export function DevicePage() {
             <Icon name="alert" />
             <p>{t('device.callout')}</p>
           </div>
+          </div>
+        </Card>
+
+        <Card render={<article />} aria-labelledby="troubleshoot-title">
+          <CardHeader>
+            <div>
+              <p className="eyebrow">{t('device.troubleshootEyebrow')}</p>
+              <CardTitle render={<h2 />} id="troubleshoot-title">
+                {t('device.troubleshootTitle')}
+              </CardTitle>
+            </div>
+            <CardAction>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                aria-controls="troubleshoot-body"
+                aria-expanded={troubleshootOpen}
+                aria-label={`${troubleshootOpen ? t('device.hideSection') : t('device.showSection')} · ${t('device.troubleshootTitle')}`}
+                onClick={() => setTroubleshootOpen((open) => !open)}
+              >
+                {troubleshootOpen ? t('device.hideSection') : t('device.showSection')}
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <div
+            className="grid grid-cols-1 gap-6 text-grid min-[801px]:max-[1120px]:grid-cols-3"
+            hidden={!troubleshootOpen}
+            id="troubleshoot-body"
+          >
+            <div>
+              <h3>{t('device.noDeviceTitle')}</h3>
+              <p>{t('device.noDeviceBody')}</p>
+            </div>
+            <div>
+              <h3>{t('device.daemonTitle')}</h3>
+              <p>{t('device.daemonBody')}</p>
+            </div>
+            <div>
+              <h3>{t('device.internetTitle')}</h3>
+              <p>{t('device.internetBody')}</p>
+            </div>
+          </div>
         </Card>
       </div>
-
-      <Card render={<article />} aria-labelledby="troubleshoot-title">
-        <CardHeader>
-          <div>
-            <p className="eyebrow">{t('device.troubleshootEyebrow')}</p>
-            <CardTitle render={<h2 />} id="troubleshoot-title">
-              {t('device.troubleshootTitle')}
-            </CardTitle>
-          </div>
-        </CardHeader>
-        <div className="grid-3 text-grid">
-          <div>
-            <h3>{t('device.noDeviceTitle')}</h3>
-            <p>{t('device.noDeviceBody')}</p>
-          </div>
-          <div>
-            <h3>{t('device.daemonTitle')}</h3>
-            <p>{t('device.daemonBody')}</p>
-          </div>
-          <div>
-            <h3>{t('device.internetTitle')}</h3>
-            <p>{t('device.internetBody')}</p>
-          </div>
-        </div>
-      </Card>
     </section>
   );
 }

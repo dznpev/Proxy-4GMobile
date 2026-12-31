@@ -113,10 +113,17 @@ code {
   pointer-events: none;
 }
 
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
 .meta-text {
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   line-height: 1.55;
+  text-wrap: pretty;
 }
 
 .eyebrow {

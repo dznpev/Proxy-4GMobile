@@ -211,7 +211,7 @@
 .stat-hint {
   margin-top: 1px;
   color: var(--text-muted);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-md);
   line-height: 1.5;
 }
 
@@ -277,7 +277,7 @@
 }
 
 .compact-list dd.mono {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-md);
 }
 
 .code-block {
@@ -312,6 +312,10 @@
 
 .bullet-list li + li {
   margin-top: 2px;
+}
+
+.bullet-list li {
+  text-wrap: pretty;
 }
 
 .bullet-list code {

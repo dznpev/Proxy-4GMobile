@@ -25,6 +25,7 @@ interface SidebarProps {
   isMobile: boolean;
   onClose: () => void;
   onNavigate: () => void;
+  onOpenShortcuts: () => void;
   sidebarRef: RefObject<HTMLElement | null>;
   closeButtonRef: RefObject<HTMLButtonElement | null>;
 }
@@ -34,6 +35,7 @@ export function Sidebar({
   isMobile,
   onClose,
   onNavigate,
+  onOpenShortcuts,
   sidebarRef,
   closeButtonRef,
 }: SidebarProps) {
@@ -41,17 +43,7 @@ export function Sidebar({
   const { t } = useI18n();
   const { pathname } = useLocation();
   const activeRoute = pathname.replace(/^\//, '') || 'overview';
-  const app = status?.app;
   const device = status?.device;
-  const version = app?.version || '2.0.0';
-
-  let port: string | number = app?.control_port ?? '—';
-  try {
-    const dashboardUrl = new URL(app?.dashboard_url || window.location.origin);
-    port = dashboardUrl.port || app?.control_port || '—';
-  } catch {
-    port = app?.control_port || '—';
-  }
 
   const summary =
     connection === 'offline'
@@ -168,21 +160,30 @@ export function Sidebar({
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border pt-5">
-        <div
-          className="flex min-h-6 items-center gap-1.5 text-xs font-medium text-sidebar-foreground"
-          id="sidebar-status"
-          title={t('sidebar.status')}
-        >
-          <span
-            className={cn('size-1.5 flex-none rounded-full', statusDotClass)}
-            aria-hidden="true"
-          />
-          <span>{summary.label}</span>
+        <div className="flex items-center justify-between gap-2">
+          <div
+            className="flex min-h-6 min-w-0 items-center gap-1.5 text-xs font-medium text-sidebar-foreground"
+            id="sidebar-status"
+            title={t('sidebar.status')}
+          >
+            <span
+              className={cn('size-1.5 flex-none rounded-full', statusDotClass)}
+              aria-hidden="true"
+            />
+            <span>{summary.label}</span>
+          </div>
+          <button
+            aria-label={t('topbar.shortcuts')}
+            className="grid size-7 flex-none place-items-center rounded-md border border-sidebar-border font-mono text-xs font-semibold text-sidebar-foreground outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sidebar-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            id="shortcuts-btn"
+            title={t('topbar.shortcuts')}
+            type="button"
+            onClick={onOpenShortcuts}
+          >
+            ?
+          </button>
         </div>
-        <p className="text-xs leading-normal text-(--text-on-dark-subtle)">
-          {t('sidebar.version_port', { version, port })}
-        </p>
-        <p className="text-xs leading-normal text-(--text-on-dark-subtle)">
+        <p className="text-[12px] leading-normal text-(--text-on-dark-subtle)">
           {t('sidebar.data_local')}
         </p>
       </SidebarFooter>

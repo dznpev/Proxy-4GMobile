@@ -23,10 +23,12 @@ import {
 import { Progress } from '../components/ui/progress';
 import { HistoryRows } from '../components/data/HistoryRows';
 import { LogList } from '../components/data/LogList';
+import { TokenRow } from '../components/TokenRow';
 import { useDashboard } from '../app/providers/DashboardProvider';
 import { useI18n } from '../app/providers/I18nProvider';
 import { useCopy } from '../app/hooks/useCopy';
 import { DEVICE_STATUS_KEYS } from '../lib/constants';
+import { rotateAvailability } from '../lib/status';
 import {
   formatClock,
   formatCountdown,
@@ -108,6 +110,11 @@ export function OverviewPage() {
     checking,
     reconnecting,
     autoPending,
+    token,
+    tokenAvailable,
+    tokenLoading,
+    tokenError,
+    refreshToken,
     startRotation,
     checkConnection,
     reconnectDevice,
@@ -172,22 +179,6 @@ export function OverviewPage() {
     checked = t('status.network.offline');
   }
 
-  let ipHint = t('status.network.noConnection');
-  if (rotating) ipHint = t('status.network.waitingIp');
-  else if (checkingNetwork) ipHint = t('status.network.checkingShort');
-  else if (onlineNetwork && network?.checked_at) {
-    ipHint = t('common.updatedRelative', {
-      relative: formatRelative(network.checked_at, now),
-    });
-  } else if (network?.state === 'error') ipHint = t('status.network.error');
-
-  let ispHint = t('common.unknown');
-  if (network?.country) {
-    ispHint = [network.country, network.region].filter(Boolean).join(' · ');
-  } else if (onlineNetwork) {
-    ispHint = t('status.network.connected');
-  }
-
   const uptime = Number(stats?.session_uptime_sec) || 0;
   let uptimeHint = t('overview.uptimeDisconnected');
   if (device?.since) {
@@ -202,16 +193,9 @@ export function OverviewPage() {
   const success = Number(stats?.success) || 0;
   const rate = stats?.success_rate;
 
-  const canRotate = Boolean(
-    device?.connected && device?.daemon_running && !rotationRunning && !rotatePending,
-  );
-  const rotateDisabledReason = rotationRunning
-    ? t('status.rotation.disabled.running')
-    : !device?.connected
-      ? t('status.rotation.disabled.noDevice')
-      : !device?.daemon_running
-        ? t('status.rotation.disabled.daemon')
-        : '';
+  const availability = rotateAvailability(status, rotatePending);
+  const canRotate = availability.canRotate;
+  const rotateDisabledReason = availability.reasonKey ? t(availability.reasonKey) : '';
 
   const stepClasses = rotationStepClasses(rotation, rotationTrace.id, rotationTrace.lastStep);
 
@@ -264,13 +248,6 @@ export function OverviewPage() {
     }
   }
 
-  let autoNextSummary = t('overview.autoNextOff');
-  if (autoEnabled) {
-    autoNextSummary = autoNextAt
-      ? t('overview.autoNextIn', { countdown: formatCountdown(autoNextAt, now) })
-      : t('overview.autoNextWaiting');
-  }
-
   const autoChecked = autoChoice ?? autoEnabled;
   const autoBusy = autoPending || autoChoice !== null;
 
@@ -310,6 +287,20 @@ export function OverviewPage() {
 
   const recentHistory = (status?.history ?? []).slice(0, 5);
   const recentLogs = logs.slice(-6);
+
+  const batteryStatusKeys: Record<string, string> = {
+    charging: 'status.battery.charging',
+    discharging: 'status.battery.discharging',
+    not_charging: 'status.battery.notCharging',
+    full: 'status.battery.full',
+    unknown: 'status.battery.unknown',
+  };
+  const battery = device?.battery;
+  const chargeStatusLabel = battery?.charging_disabled
+    ? t('status.battery.paused')
+    : battery?.status
+      ? t(batteryStatusKeys[battery.status] ?? 'status.battery.unknown')
+      : '—';
 
   return (
     <section className="page" data-page="overview" aria-labelledby="page-title">
@@ -417,10 +408,28 @@ export function OverviewPage() {
               </CardTitle>
             </div>
             <CardAction>
-              <Badge
-                tone={autoEnabled ? 'success' : 'neutral'}
-                label={autoEnabled ? t('overview.autoOn') : t('overview.autoOff')}
-              />
+              <div className="switch-row">
+                <label className="cursor-pointer" htmlFor="auto-toggle">
+                  <span className="switch-label block" id="auto-toggle-label">
+                    {t('settings.autoLabel')}
+                  </span>
+                  <span className="meta-text block">
+                    {autoEnabled ? autoNextInline : t('common.off')}
+                  </span>
+                  {autoEnabled ? (
+                    <span className="meta-text block">
+                      {t('overview.rotateEvery', { count: autoInterval })}
+                    </span>
+                  ) : null}
+                </label>
+                <Switch
+                  id="auto-toggle"
+                  checked={autoChecked}
+                  disabled={autoBusy}
+                  aria-labelledby="auto-toggle-label"
+                  onCheckedChange={(checked) => void handleAutoToggle(checked)}
+                />
+              </div>
             </CardAction>
           </CardHeader>
 
@@ -445,18 +454,20 @@ export function OverviewPage() {
             ))}
           </ol>
 
-          <Progress
-            className="mt-3"
-            max={100}
-            value={progress}
-            tone={rotationSucceeded ? 'success' : rotationFailed ? 'error' : 'default'}
-            aria-label={t('overview.rotationProgress')}
-          >
-            {Math.round(progress)}%
-          </Progress>
+          {rotationRunning || progress > 0 ? (
+            <Progress
+              className="mt-3"
+              max={100}
+              value={progress}
+              tone={rotationSucceeded ? 'success' : rotationFailed ? 'error' : 'default'}
+              aria-label={t('overview.rotationProgress')}
+            />
+          ) : null}
 
           <CardFooter>
-            <span className="meta-text">{autoNextSummary}</span>
+            <Link className="text-link" to="/settings?section=schedule">
+              {t('overview.changeSchedule')}
+            </Link>
             <Button
               loading={rotatePending}
               disabled={!canRotate}
@@ -471,23 +482,27 @@ export function OverviewPage() {
       </div>
 
       <div className="stat-grid">
-        <Card render={<article />} className="px-5 py-4">
+        <Card render={<article />} className="px-5 py-4 max-[520px]:px-3 max-[520px]:py-3">
           <div className="stat-head">
-            <span className="stat-label">{t('overview.currentIp')}</span>
-            <Icon name="wifi" />
+            <span className="stat-label">{t('overview.rotationsToday')}</span>
+            <Icon name="refresh" />
           </div>
-          <p className="stat-value mono">{ip}</p>
-          <p className="stat-hint">{ipHint}</p>
+          <p className="stat-value">{Number(stats?.today) || 0}</p>
+          <p className="stat-hint">{t('overview.rotationsAllTime', { count: total })}</p>
         </Card>
-        <Card render={<article />} className="px-5 py-4">
+        <Card render={<article />} className="px-5 py-4 max-[520px]:px-3 max-[520px]:py-3">
           <div className="stat-head">
-            <span className="stat-label">{t('overview.isp')}</span>
-            <Icon name="signal" />
+            <span className="stat-label">{t('overview.rotationRateAllTime')}</span>
+            <Icon name="check" />
           </div>
-          <p className="stat-value">{isp}</p>
-          <p className="stat-hint">{ispHint}</p>
+          <p className="stat-value">{rate == null ? '—' : `${rate}%`}</p>
+          <p className="stat-hint">
+            {total
+              ? t('overview.successCountAllTime', { success, total })
+              : t('overview.noData')}
+          </p>
         </Card>
-        <Card render={<article />} className="px-5 py-4">
+        <Card render={<article />} className="px-5 py-4 max-[520px]:px-3 max-[520px]:py-3">
           <div className="stat-head">
             <span className="stat-label">{t('overview.sessionUptime')}</span>
             <Icon name="clock" />
@@ -495,16 +510,16 @@ export function OverviewPage() {
           <p className="stat-value">{device?.since ? formatDuration(uptime) : '—'}</p>
           <p className="stat-hint">{uptimeHint}</p>
         </Card>
-        <Card render={<article />} className="px-5 py-4">
+        <Card render={<article />} className="px-5 py-4 max-[520px]:px-3 max-[520px]:py-3">
           <div className="stat-head">
-            <span className="stat-label">{t('overview.rotationRate')}</span>
-            <Icon name="check" />
+            <span className="stat-label">{t('overview.dataUsedToday')}</span>
+            <Icon name="signal" />
           </div>
-          <p className="stat-value">{rate == null ? '—' : `${rate}%`}</p>
+          <p className="stat-value">{formatBytes(dataUsage?.today_total_bytes)}</p>
           <p className="stat-hint">
-            {total
-              ? t('common.successCount', { success, total })
-              : t('overview.noData')}
+            {dataUsage?.daily_limit_gb && dataUsage.daily_limit_gb > 0
+              ? t('overview.dataUsageLimit', { limit: dataUsage.daily_limit_gb })
+              : t('common.used')}
           </p>
         </Card>
       </div>
@@ -530,35 +545,7 @@ export function OverviewPage() {
               <Icon name="phone" />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <p className="device-name">{device?.model || t('overview.noDevice')}</p>
-                {device?.battery && (
-                  <Badge
-                    size="sm"
-                    tone={
-                      device.battery.warning_level === 'danger'
-                        ? 'danger'
-                        : device.battery.warning_level === 'warning'
-                          ? 'warning'
-                          : 'neutral'
-                    }
-                    label={`${device.battery.temperature != null ? `${device.battery.temperature}°C` : '—'}${
-                      device.battery.warning_level === 'danger'
-                        ? ` ${t('status.battery.overheating')}`
-                        : device.battery.warning_level === 'warning'
-                          ? ` ${t('status.battery.warm')}`
-                          : ''
-                    }`}
-                    icon={
-                      device.battery.warning_level === 'danger'
-                        ? 'flame'
-                        : device.battery.warning_level === 'warning'
-                          ? 'alert'
-                          : 'battery'
-                    }
-                  />
-                )}
-              </div>
+              <p className="device-name">{device?.model || t('overview.noDevice')}</p>
               <p className="meta-text">{deviceSub}</p>
             </div>
           </div>
@@ -585,38 +572,6 @@ export function OverviewPage() {
                     tone={device.rooted ? 'success' : 'neutral'}
                     label={device.rooted ? t('overview.rooted') : t('overview.notRooted')}
                   />
-                </dd>
-              </div>
-            )}
-            {device?.battery && (
-              <div>
-                <dt>{t('overview.batteryLevel')}</dt>
-                <dd className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-semibold">
-                    {device.battery.level != null ? `${device.battery.level}%` : '—'}
-                  </span>
-                  {device.battery.charging_disabled ? (
-                    <Badge
-                      size="sm"
-                      tone="warning"
-                      label={t('status.battery.chargingDisabled')}
-                      icon="alert"
-                    />
-                  ) : device.battery.status === 'charging' ? (
-                    <Badge
-                      size="sm"
-                      tone="neutral"
-                      label={t('status.battery.usbCharging')}
-                      icon="zap"
-                    />
-                  ) : device.battery.plugged === 'usb' ? (
-                    <Badge
-                      size="sm"
-                      tone="neutral"
-                      label={t('status.battery.usbPort')}
-                      icon="zap"
-                    />
-                  ) : null}
                 </dd>
               </div>
             )}
@@ -718,88 +673,130 @@ export function OverviewPage() {
             </Link>
           </CardFooter>
         </Card>
+      </div>
 
-        <Card render={<article />} aria-labelledby="auto-summary-title">
+      <div className="grid-2">
+        <Card render={<article />} aria-labelledby="rotate-api-title">
           <CardHeader>
             <div>
-              <p className="eyebrow">{t('overview.autoEyebrow')}</p>
-              <CardTitle render={<h2 />} id="auto-summary-title">
-                {t('overview.autoTitle')}
+              <p className="eyebrow">{t('apiDocs.page.eyebrow')}</p>
+              <CardTitle render={<h2 />} id="rotate-api-title">
+                {t('apiDocs.cardTitle')}
               </CardTitle>
             </div>
-            <CardAction>
-              <Badge
-                tone={autoEnabled ? 'success' : 'neutral'}
-                label={autoEnabled ? t('common.on') : t('common.off')}
-              />
-            </CardAction>
           </CardHeader>
 
-          <div className="switch-row">
-            <div>
-              <p className="switch-label" id="auto-toggle-label">
-                {t('overview.autoToggleLabel')}
-              </p>
-              <p className="meta-text" id="auto-toggle-help">
-                {t('overview.autoToggleHelp')}
-              </p>
-            </div>
-            <Switch
-              checked={autoChecked}
-              disabled={autoBusy}
-              aria-labelledby="auto-toggle-label"
-              aria-describedby="auto-toggle-help"
-              onCheckedChange={(checked) => void handleAutoToggle(checked)}
-            />
-          </div>
+          <TokenRow
+            value={`${app?.dashboard_url || window.location.origin}/api/rotate?token=${token ?? ''}`}
+            available={tokenAvailable}
+            loading={tokenLoading}
+            error={tokenError}
+            onRetry={() => refreshToken()}
+          />
 
-          <dl className="compact-list">
-            <div>
-              <dt>{t('overview.interval')}</dt>
-              <dd>{t('common.minutesValue', { count: autoInterval })}</dd>
-            </div>
-            <div>
-              <dt>{t('overview.nextRun')}</dt>
-              <dd>{autoNextInline}</dd>
-            </div>
-          </dl>
+          <p className="meta-text mt-3">{t('apiDocs.cardNoteToken')}</p>
+          <p className="meta-text mt-1">{t('apiDocs.cardNoteText')}</p>
+          <p className="meta-text mt-1">{t('apiDocs.cardNoteJson')}</p>
 
           <CardFooter>
-            <Link className="text-link" to="/settings">
-              {t('overview.openSettings')}
+            <Link className="text-link" to="/api-docs?section=rotate">
+              {t('apiDocs.cardLink')} <Icon name="arrow-right" />
             </Link>
           </CardFooter>
         </Card>
 
-        <Card render={<article />} aria-labelledby="quickstart-title">
+        <Card render={<article />} aria-labelledby="battery-summary-title">
           <CardHeader>
             <div>
-              <p className="eyebrow">{t('overview.quickstartEyebrow')}</p>
-              <CardTitle render={<h2 />} id="quickstart-title">
-                {t('overview.quickstartTitle')}
+              <p className="eyebrow">{t('device.batteryEyebrow')}</p>
+              <CardTitle render={<h2 />} id="battery-summary-title">
+                {t('device.batteryTitle')}
               </CardTitle>
             </div>
+            <CardAction>
+              {device?.battery && (
+                <Badge
+                  size="sm"
+                  tone={
+                    device.battery.warning_level === 'danger'
+                      ? 'danger'
+                      : device.battery.warning_level === 'warning'
+                        ? 'warning'
+                        : 'neutral'
+                  }
+                  label={`${device.battery.temperature != null ? `${device.battery.temperature}°C` : '—'}${
+                    device.battery.warning_level === 'danger'
+                      ? ` ${t('status.battery.overheating')}`
+                      : device.battery.warning_level === 'warning'
+                        ? ` ${t('status.battery.warm')}`
+                        : ''
+                  }`}
+                  icon={
+                    device.battery.warning_level === 'danger'
+                      ? 'flame'
+                      : device.battery.warning_level === 'warning'
+                        ? 'alert'
+                        : 'battery'
+                  }
+                />
+              )}
+            </CardAction>
           </CardHeader>
-          <p className="meta-text">{t('overview.quickstartText')}</p>
-          <div className="code-block">
-            <code>curl -x http://127.0.0.1:8080 https://api.ipify.org</code>
-            <button
-              className="icon-btn"
-              type="button"
-              aria-label={t('actions.copyCurl')}
-              title={t('actions.copyCurlTitle')}
-              onClick={() =>
-                void copy('curl -x http://127.0.0.1:8080 https://api.ipify.org')
-              }
-            >
-              <Icon name="copy" />
-            </button>
-          </div>
-          <ul className="bullet-list">
-            <li>{t('overview.quickstartBulletLocal')}</li>
-            <li>{t('overview.quickstartBulletRotate')}</li>
-            <li>{t('overview.quickstartBulletApi')}</li>
-          </ul>
+
+          {device?.battery ? (
+            <dl className="compact-list">
+              <div>
+                <dt>{t('overview.batteryLevel')}</dt>
+                <dd className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-semibold">
+                    {device.battery.level != null ? `${device.battery.level}%` : '—'}
+                  </span>
+                  {device.battery.charging_disabled ? (
+                    <Badge
+                      size="sm"
+                      tone="warning"
+                      label={t('status.battery.chargingDisabled')}
+                      icon="alert"
+                    />
+                  ) : device.battery.status === 'charging' ? (
+                    <Badge
+                      size="sm"
+                      tone="neutral"
+                      label={t('status.battery.usbCharging')}
+                      icon="zap"
+                    />
+                  ) : device.battery.plugged === 'usb' ? (
+                    <Badge
+                      size="sm"
+                      tone="neutral"
+                      label={t('status.battery.usbPort')}
+                      icon="zap"
+                    />
+                  ) : null}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('device.batteryTemperature')}</dt>
+                <dd className="font-semibold">
+                  {device.battery.temperature != null ? `${device.battery.temperature}°C` : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('device.chargeStatus')}</dt>
+                <dd>{chargeStatusLabel}</dd>
+              </div>
+              <div>
+                <dt>{t('status.battery.thermalProtection')}</dt>
+                <dd>
+                  {device.battery.warning_level === 'danger'
+                    ? t('status.battery.protectionActive')
+                    : t('status.battery.protectionAuto')}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="meta-text">{t('overview.noBatteryInfo')}</p>
+          )}
         </Card>
       </div>
 
@@ -820,7 +817,7 @@ export function OverviewPage() {
           </CardHeader>
           {/* The compact table drops the ISP column on small screens. */}
           {recentHistory.length > 0 ? (
-            <Table className="max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden">
+            <Table className="max-[640px]:[&_th:nth-child(3)]:hidden max-[640px]:[&_td:nth-child(3)]:hidden max-[640px]:[&_td]:whitespace-normal max-[640px]:[&_th]:whitespace-normal max-[640px]:[&_td]:px-1.5 max-[640px]:[&_th]:px-1.5">
               <TableCaption className="visually-hidden">
                 {t('overview.recentHistoryCaption')}
               </TableCaption>
@@ -857,12 +854,13 @@ export function OverviewPage() {
               </Link>
             </CardAction>
           </CardHeader>
-          <LogList items={recentLogs} compact ariaLabel={t('logs.recentAriaLabel')} />
-          {recentLogs.length === 0 ? (
+          {recentLogs.length > 0 ? (
+            <LogList items={recentLogs} compact ariaLabel={t('logs.recentAriaLabel')} />
+          ) : (
             <div className="empty-inline">
               <p>{t('overview.noLogs')}</p>
             </div>
-          ) : null}
+          )}
         </Card>
       </div>
     </section>

@@ -80,6 +80,11 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Directory for settings and history (default: {base.data_dir}).",
     )
     parser.add_argument(
+        "--device",
+        default=base.device_serial,
+        help="Lock the proxy to one ADB device serial for this session.",
+    )
+    parser.add_argument(
         "--headless",
         action="store_true",
         help="Run without interactive console input; run dashboard and background service only.",
@@ -104,6 +109,7 @@ def build_config(args: argparse.Namespace) -> AppConfig:
         data_dir=Path(args.data_dir).expanduser().resolve(),
         adb_path=args.adb,
         demo=args.demo,
+        device_serial=(args.device or "").strip() or None,
     )
 
 

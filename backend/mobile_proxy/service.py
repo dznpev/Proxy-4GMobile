@@ -8,7 +8,7 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from .adb import AdbClient
+from .adb import AdbClient, AdbDevice
 from .config import APP_NAME, APP_VERSION, BIN_DIR, REMOTE_BIN, AppConfig
 from .demo import DemoBackend, make_demo_history
 from .events import EventLog
@@ -22,8 +22,16 @@ from .storage import (
     DataUsageStore,
     HistoryStore,
     SettingsStore,
+    generate_api_token,
+    public_settings,
+    sanitize_device_serial,
     validate_settings,
 )
+
+# How long one rotation attempt waits for 4G to re-attach and the public IP
+# to verify. Real phones/carriers often need 10-20 s after airplane mode is
+# turned off; 25 s leaves headroom before the second toggle cycle.
+VERIFY_POLL_SECONDS = 25.0
 
 
 class ServiceError(RuntimeError):
@@ -84,6 +92,14 @@ class MobileProxyService:
         self._usage_store = DataUsageStore(config.usage_path)
         self.settings = self._settings_store.load()
         self.language = self.settings.get("language", DEFAULT_LANGUAGE)
+        if not self.settings.get("api_token"):
+            self.settings["api_token"] = generate_api_token()
+            self._settings_store.save(self.settings)
+            self.events.add(
+                "info",
+                self._t("settings.api_token_created"),
+                source="settings",
+            )
         self.history = self._history_store.load()
 
         self._rotating = False
@@ -101,6 +117,8 @@ class MobileProxyService:
         self._overheat_warning_logged = False
         self._overheat_critical_logged = False
         self._disconnect_misses = 0
+        self._visible_devices: list[dict[str, Any]] = []
+        self._emulator_cache: dict[str, bool] = {}
 
         self.device: dict[str, Any] = {
             "connected": False,
@@ -240,7 +258,7 @@ class MobileProxyService:
             network = dict(self.network)
             proxy = dict(self.proxy)
             rotation = dict(self.rotation)
-            settings = dict(self.settings)
+            settings = public_settings(dict(self.settings))
             next_at = self._next_rotate_at if settings["auto_rotate_enabled"] else None
             history_preview = [dict(item) for item in self.history[:5]]
             stats = self._stats_locked(now)
@@ -286,7 +304,7 @@ class MobileProxyService:
 
     def settings_payload(self) -> dict[str, Any]:
         with self._state_lock:
-            settings = dict(self.settings)
+            settings = public_settings(dict(self.settings))
             next_at = (
                 self._next_rotate_at if settings["auto_rotate_enabled"] else None
             )
@@ -303,6 +321,144 @@ class MobileProxyService:
                 "max_interval_min": MAX_INTERVAL_MIN,
             },
         }
+
+    # ------------------------------------------------------------------
+    # Device selection
+    # ------------------------------------------------------------------
+    def _locked_serial(self) -> str | None:
+        override = (self.config.device_serial or "").strip()
+        if override:
+            return override
+        with self._state_lock:
+            saved = sanitize_device_serial(self.settings.get("device_serial", ""))
+        return saved or None
+
+    def _entry_is_emulator(self, device: AdbDevice) -> bool:
+        if device.serial.startswith("emulator-"):
+            self._emulator_cache[device.serial] = True
+            return True
+        cached = self._emulator_cache.get(device.serial)
+        if cached is not None:
+            return cached
+        is_emulator = False
+        if device.status == "device":
+            check = getattr(self.adb, "is_emulator", None)
+            if callable(check):
+                try:
+                    is_emulator = bool(check(device.serial))
+                except Exception:
+                    is_emulator = False
+        self._emulator_cache[device.serial] = is_emulator
+        return is_emulator
+
+    @staticmethod
+    def _visible_device_status(adb_status: str) -> str:
+        """Map raw ADB device states to the dashboard's device-status vocabulary."""
+        if adb_status == "device":
+            return "ready"
+        if adb_status == "offline":
+            return "disconnected"
+        return adb_status or "disconnected"
+
+    def _refresh_visible_devices(self, devices: list[AdbDevice]) -> None:
+        entries = [
+            {
+                "serial": device.serial,
+                "model": device.model,
+                "status": self._visible_device_status(device.status),
+                "is_emulator": self._entry_is_emulator(device),
+            }
+            for device in devices
+        ]
+        with self._state_lock:
+            self._visible_devices = entries
+
+    def devices_payload(self) -> dict[str, Any]:
+        locked_serial = self._locked_serial()
+        with self._state_lock:
+            items = [dict(item) for item in self._visible_devices]
+            active = self.device.get("serial") if self.device.get("connected") else None
+        return {
+            "items": items,
+            "selected_serial": locked_serial or "",
+            "active_serial": active,
+            "locked": bool(locked_serial),
+        }
+
+    def select_device(self, serial: str | None) -> dict[str, Any]:
+        if not self._op_lock.acquire(blocking=False):
+            raise BusyError(self._t("errors.device_busy"))
+        try:
+            with self._state_lock:
+                if self._rotating:
+                    raise BusyError(self._t("errors.rotating"))
+                if self._network_checking:
+                    raise BusyError(self._t("errors.checking_network"))
+            if serial is None:
+                cleaned: str | None = None
+            elif isinstance(serial, str):
+                cleaned = sanitize_device_serial(serial)
+                if not cleaned:
+                    raise ValueError(
+                        self._t("validation.device_serial_invalid")
+                    )
+            else:
+                raise ValueError(self._t("validation.device_serial_invalid"))
+
+            with self._state_lock:
+                self.settings["device_serial"] = cleaned or ""
+                self._settings_store.save(self.settings)
+                current_serial = self.device.get("serial")
+                current_ready = bool(
+                    self.device.get("connected")
+                    and self.device.get("status") == "ready"
+                )
+
+            if cleaned is None:
+                self.events.add(
+                    "info",
+                    self._t("device.selection_cleared"),
+                    source="settings",
+                )
+            else:
+                self.events.add(
+                    "info",
+                    self._t("device.selection_locked", serial=cleaned),
+                    source="settings",
+                )
+
+            detach = False
+            if cleaned is not None and cleaned != current_serial:
+                detach = True
+            elif cleaned is None and current_serial:
+                is_emulator = current_serial.startswith(
+                    "emulator-"
+                ) or self._emulator_cache.get(current_serial, False)
+                # Detach a stale/disconnected device (or an emulator) so the
+                # next tick can pick a ready physical device automatically.
+                if is_emulator or not current_ready:
+                    detach = True
+            if detach:
+                self._detach_current_device()
+            return self.devices_payload()
+        finally:
+            self._op_lock.release()
+
+    def _detach_current_device(self) -> None:
+        with self._state_lock:
+            old_serial = self.device.get("serial")
+        if old_serial:
+            try:
+                self.adb.remove_forward(old_serial, self.config.proxy_port)
+            except Exception:
+                pass
+            try:
+                self.adb.shell(old_serial, "pkill -f mini_proxy", timeout=6)
+            except Exception:
+                pass
+        self._mark_disconnected()
+        with self._state_lock:
+            self.device["serial"] = None
 
     def _stats_locked(self, now: float | None = None) -> dict[str, Any]:
         total = len(self.history)
@@ -329,93 +485,124 @@ class MobileProxyService:
     # ------------------------------------------------------------------
     def _monitor_loop(self) -> None:
         while not self._stop.is_set():
-            try:
-                if not self.adb.available():
-                    if not self._adb_missing_logged:
-                        self._adb_missing_logged = True
-                        self.events.add(
-                            "error",
-                            self._t("adb.missing_waiting"),
-                            source="adb",
-                        )
-                    with self._state_lock:
-                        if not self.device["connected"]:
-                            self.device["status"] = "adb-missing"
-                            self.device["error"] = self._t("adb.command_missing")
-                    self._stop.wait(5)
-                    continue
+            self._monitor_tick()
+            self._stop.wait(2)
 
-                if self._adb_missing_logged:
-                    self._adb_missing_logged = False
-                    self.events.add("info", self._t("adb.found"), source="adb")
-
-                devices = self.adb.devices()
-                ready = [item for item in devices if item.status == "device"]
-                unauthorized = [
-                    item for item in devices if item.status == "unauthorized"
-                ]
-
-                if ready:
-                    self._disconnect_misses = 0
-                    serial = ready[0].serial
-                    with self._state_lock:
-                        current = self.device["serial"]
-                        connected = self.device["connected"]
-                        device_status = self.device["status"]
-                        last_attempt = self.device["last_attempt"] or 0
-                        self.device["last_seen"] = time.time()
-                        self._unauthorized_logged = False
-
-                    if (
-                        serial != current
-                        or not connected
-                        or device_status in ("disconnected", "unauthorized", "adb-missing")
-                    ):
-                        self._connect_device(serial)
-                    else:
-                        self._periodic_health(
-                            serial, device_status, last_attempt=last_attempt
-                        )
-                else:
-                    with self._state_lock:
-                        rotating = self._rotating
-                    self._disconnect_misses += 1
-                    # Debounce disconnects: require at least 3 misses (~6s) or 5 misses (~10s) during rotation
-                    threshold = 5 if rotating else 3
-                    if self._disconnect_misses >= threshold:
-                        with self._state_lock:
-                            was_known = self.device["connected"] or self.device[
-                                "status"
-                            ] in ("ready", "preparing", "error", "unauthorized")
-                        if was_known:
-                            self._mark_disconnected()
-
-                    if unauthorized:
-                        serial = unauthorized[0].serial
-                        with self._state_lock:
-                            self.device["serial"] = serial
-                            self.device["status"] = "unauthorized"
-                            self.device["error"] = self._t("adb.unauthorized_error")
-                        if not self._unauthorized_logged:
-                            self._unauthorized_logged = True
-                            self.events.add(
-                                "warning",
-                                self._t("adb.unauthorized"),
-                                source="adb",
-                            )
-            except FileNotFoundError:
+    def _monitor_tick(self) -> None:
+        try:
+            if not self.adb.available():
                 if not self._adb_missing_logged:
                     self._adb_missing_logged = True
                     self.events.add(
                         "error",
-                        self._t("adb.failed"),
+                        self._t("adb.missing_waiting"),
                         source="adb",
                     )
-            except Exception as exc:  # keep the monitor alive
-                self.events.add(
-                    "error", self._t("adb.monitor_error", error=exc), source="adb"
+                with self._state_lock:
+                    if not self.device["connected"]:
+                        self.device["status"] = "adb-missing"
+                        self.device["error"] = self._t("adb.command_missing")
+                return
+
+            if self._adb_missing_logged:
+                self._adb_missing_logged = False
+                self.events.add("info", self._t("adb.found"), source="adb")
+
+            devices = self.adb.devices()
+            ready = [item for item in devices if item.status == "device"]
+            unauthorized = [
+                item for item in devices if item.status == "unauthorized"
+            ]
+            self._refresh_visible_devices(devices)
+            locked = self._locked_serial()
+            with self._state_lock:
+                current = self.device["serial"]
+                connected = self.device["connected"]
+                device_status = self.device["status"]
+                last_attempt = self.device["last_attempt"] or 0
+                rotating = self._rotating
+
+            target_serial: str | None = None
+            if ready:
+                if locked:
+                    if any(item.serial == locked for item in ready):
+                        target_serial = locked
+                elif current:
+                    # Sticky: wait for the active device instead of switching away.
+                    if any(item.serial == current for item in ready):
+                        target_serial = current
+                else:
+                    physical = [
+                        item for item in ready if not self._entry_is_emulator(item)
+                    ]
+                    if physical:
+                        target_serial = physical[0].serial
+
+            if target_serial is not None:
+                self._disconnect_misses = 0
+                with self._state_lock:
+                    self.device["last_seen"] = time.time()
+                    self._unauthorized_logged = False
+                if (
+                    target_serial != current
+                    or not connected
+                    or device_status
+                    in ("disconnected", "unauthorized", "adb-missing")
+                ):
+                    self._connect_device(target_serial)
+                else:
+                    self._periodic_health(
+                        target_serial, device_status, last_attempt=last_attempt
+                    )
+                return
+
+            self._disconnect_misses += 1
+            # Debounce disconnects: require at least 3 misses (~6s) or 5 misses (~10s) during rotation
+            threshold = 5 if rotating else 3
+            if self._disconnect_misses >= threshold:
+                with self._state_lock:
+                    was_known = self.device["connected"] or self.device[
+                        "status"
+                    ] in ("ready", "preparing", "error", "unauthorized")
+                if was_known:
+                    self._mark_disconnected()
+
+            unauth_target = None
+            if locked:
+                unauth_target = next(
+                    (item for item in unauthorized if item.serial == locked), None
                 )
-            self._stop.wait(2)
+            elif current:
+                unauth_target = next(
+                    (item for item in unauthorized if item.serial == current), None
+                )
+            elif unauthorized:
+                unauth_target = unauthorized[0]
+            if unauth_target is not None:
+                serial = unauth_target.serial
+                with self._state_lock:
+                    self.device["serial"] = serial
+                    self.device["status"] = "unauthorized"
+                    self.device["error"] = self._t("adb.unauthorized_error")
+                if not self._unauthorized_logged:
+                    self._unauthorized_logged = True
+                    self.events.add(
+                        "warning",
+                        self._t("adb.unauthorized"),
+                        source="adb",
+                    )
+        except FileNotFoundError:
+            if not self._adb_missing_logged:
+                self._adb_missing_logged = True
+                self.events.add(
+                    "error",
+                    self._t("adb.failed"),
+                    source="adb",
+                )
+        except Exception as exc:  # keep the monitor alive
+            self.events.add(
+                "error", self._t("adb.monitor_error", error=exc), source="adb"
+            )
 
     def _periodic_health(
         self, serial: str, status: str, *, last_attempt: float
@@ -496,6 +683,18 @@ class MobileProxyService:
             now = time.time()
             with self._state_lock:
                 previous_serial = self.device["serial"]
+            if previous_serial and previous_serial != serial:
+                try:
+                    self.adb.remove_forward(previous_serial, self.config.proxy_port)
+                except Exception:
+                    pass
+                try:
+                    self.adb.shell(
+                        previous_serial, "pkill -f mini_proxy", timeout=6
+                    )
+                except Exception:
+                    pass
+            with self._state_lock:
                 self.device.update(
                     {
                         "connected": True,
@@ -884,6 +1083,7 @@ class MobileProxyService:
 
         label = {
             "auto": self._t("rotation.trigger_auto"),
+            "api": self._t("rotation.trigger_api"),
             "legacy": self._t("rotation.trigger_api"),
         }.get(trigger, self._t("rotation.trigger_manual"))
         self.events.add(
@@ -896,7 +1096,11 @@ class MobileProxyService:
             name="ip-rotation",
             daemon=True,
         )
-        self._rotation_thread = thread
+        # Register the thread under the lock before starting it: wait_for_rotation
+        # reads this field under the same lock and would otherwise see None right
+        # after rotate() returned and wrongly report a timeout.
+        with self._state_lock:
+            self._rotation_thread = thread
         try:
             thread.start()
         except Exception as exc:
@@ -975,7 +1179,7 @@ class MobileProxyService:
                     )
 
                     # Adaptive polling loop: allow time for 4G radio negotiation & DNS resolution
-                    poll_deadline = time.time() + (12.0 * self.time_scale)
+                    poll_deadline = time.time() + (VERIFY_POLL_SECONDS * self.time_scale)
                     info = None
                     while time.time() < poll_deadline and not self._stop.is_set():
                         try:
@@ -1269,6 +1473,34 @@ class MobileProxyService:
     # ------------------------------------------------------------------
     # Settings, scheduling and maintenance
     # ------------------------------------------------------------------
+    @property
+    def api_token(self) -> str:
+        """Current rotate API token (never serialised into status/settings payloads)."""
+        with self._state_lock:
+            return str(self.settings.get("api_token", ""))
+
+    def regenerate_api_token(self) -> dict[str, Any]:
+        """Mint a new token, persist it, and log the change."""
+        with self._state_lock:
+            self.settings["api_token"] = generate_api_token()
+            self._settings_store.save(self.settings)
+            token = str(self.settings["api_token"])
+        self.events.add(
+            "info",
+            self._t("settings.api_token_regenerated"),
+            source="settings",
+        )
+        return {"token": token}
+
+    def wait_for_rotation(self, timeout: float) -> bool:
+        """Return True once no rotation thread is running, waiting up to ``timeout``."""
+        with self._state_lock:
+            thread = self._rotation_thread
+        if thread is None:
+            return True
+        thread.join(timeout=timeout)
+        return not thread.is_alive()
+
     def update_settings(self, payload: dict[str, Any]) -> dict[str, Any]:
         with self._state_lock:
             current = dict(self.settings)

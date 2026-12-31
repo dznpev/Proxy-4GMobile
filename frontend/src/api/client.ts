@@ -1,12 +1,15 @@
 import type {
   ActionResponse,
   CheckResponse,
+  DevicesResponse,
   HistoryResponse,
   LogsResponse,
   RotateResponse,
+  SelectDeviceResponse,
   Settings,
   SettingsResponse,
   StatusResponse,
+  TokenInfo,
 } from './types';
 
 export class ApiError extends Error {
@@ -28,19 +31,24 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH';
   body?: unknown;
   timeout?: number;
+  headers?: Record<string, string>;
 }
 
 async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, timeout = 12_000 } = options;
+  const { method = 'GET', body, timeout = 12_000, headers } = options;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeout);
+  const mergedHeaders = {
+    ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    ...headers,
+  };
 
   try {
     const response = await fetch(path, {
       method,
       cache: 'no-store',
       credentials: 'same-origin',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: Object.keys(mergedHeaders).length ? mergedHeaders : undefined,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
@@ -86,8 +94,17 @@ export const dashboardApi = {
     api<LogsResponse>(`/api/logs?after=${encodeURIComponent(after)}&limit=${limit}`),
   history: () => api<HistoryResponse>('/api/history'),
   settings: () => api<SettingsResponse>('/api/settings'),
-  rotate: () =>
-    api<RotateResponse>('/api/rotate', { method: 'POST', body: {}, timeout: 15_000 }),
+  token: () => api<TokenInfo>('/api/token', { timeout: 8_000 }),
+  regenerateToken: () =>
+    api<{ ok: true; token: string }>('/api/token/regenerate', {
+      method: 'POST',
+      body: {},
+      timeout: 10_000,
+    }),
+  rotate: (token: string) =>
+    api<RotateResponse>(`/api/rotate?wait=0&token=${encodeURIComponent(token)}`, {
+      timeout: 15_000,
+    }),
   check: () =>
     api<CheckResponse>('/api/check', { method: 'POST', body: {}, timeout: 25_000 }),
   saveSettings: (patch: Partial<Settings>) =>
@@ -96,6 +113,13 @@ export const dashboardApi = {
   clearLogs: () => api<ActionResponse>('/api/logs/clear', { method: 'POST', body: {} }),
   resetUsage: () => api<ActionResponse>('/api/usage/reset', { method: 'POST', body: {} }),
   reconnect: () => api<ActionResponse>('/api/device/reconnect', { method: 'POST', body: {} }),
+  devices: () => api<DevicesResponse>('/api/devices', { timeout: 8_000 }),
+  selectDevice: (serial: string | null) =>
+    api<SelectDeviceResponse>('/api/device/select', {
+      method: 'POST',
+      body: { serial },
+      timeout: 15_000,
+    }),
   setDeviceCharging: (enabled: boolean) =>
     api<{ ok: true; battery?: import('./types').BatteryInfo }>('/api/device/battery/charge', {
       method: 'POST',
