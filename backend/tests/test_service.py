@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import tempfile
 import unittest
@@ -486,6 +487,249 @@ class DeviceMetadataTests(unittest.TestCase):
             self.assertTrue(client.is_emulator("6d3a094"))
         with patch.object(client, "getprop", return_value="0"):
             self.assertFalse(client.is_emulator("6d3a094"))
+
+
+class DeviceSelectionTests(unittest.TestCase):
+    class FakeAdb:
+        """Minimal ADB double wrapping DemoBackend with recorded calls."""
+
+        def __init__(self, devices) -> None:
+            from backend.mobile_proxy.demo import DemoBackend
+
+            self._backend = DemoBackend()
+            self._devices = list(devices)
+            self.pushed: list[str] = []
+            self.forwarded: list[str] = []
+            self.removed: list[tuple[str, int]] = []
+            self.shell_calls: list[tuple[str, str]] = []
+
+        def available(self) -> bool:
+            return True
+
+        def devices(self):
+            return list(self._devices)
+
+        def is_emulator(self, serial: str) -> bool:
+            return serial.startswith("emulator-")
+
+        def shell(self, serial: str, command: str, *, timeout: float = 15) -> str:
+            self.shell_calls.append((serial, command))
+            return self._backend.shell(serial, command, timeout=timeout)
+
+        def pidof(self, serial: str, process: str) -> str:
+            return self._backend.pidof(serial, process)
+
+        def push(self, serial: str, local_path: str, remote_path: str) -> str:
+            self.pushed.append(serial)
+            return self._backend.push(serial, local_path, remote_path)
+
+        def forward(self, serial: str, local_port: int, remote_port: int) -> str:
+            self.forwarded.append(serial)
+            return self._backend.forward(serial, local_port, remote_port)
+
+        def remove_forward(self, serial: str, local_port: int) -> str:
+            self.removed.append((serial, local_port))
+            return self._backend.remove_forward(serial, local_port)
+
+        def getprop(self, serial: str, prop: str) -> str:
+            return self._backend.getprop(serial, prop)
+
+        def battery_info(self, serial: str) -> dict:
+            return self._backend.battery_info(serial)
+
+        def is_rooted(self, serial: str) -> bool:
+            return self._backend.is_rooted(serial)
+
+        def set_charging(self, serial: str, enabled: bool) -> bool:
+            return self._backend.set_charging(serial, enabled)
+
+        def network_traffic(self, serial: str) -> dict:
+            return self._backend.network_traffic(serial)
+
+    def _make_service(self, devices, *, device_serial=None):
+        from backend.mobile_proxy.demo import DemoBackend
+
+        adb = self.FakeAdb(devices)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        config = AppConfig(
+            proxy_port=18080,
+            control_port=18081,
+            data_dir=Path(temporary.name),
+            demo=True,
+            device_serial=device_serial,
+        )
+        service = MobileProxyService(
+            config,
+            demo=True,
+            adb=adb,
+            checker=DemoBackend(),
+            echo_logs=False,
+            time_scale=0.01,
+        )
+        self.addCleanup(service.stop)
+        return service, adb, config
+
+    @staticmethod
+    def _devices():
+        from backend.mobile_proxy.adb import AdbDevice
+
+        return [
+            AdbDevice("emulator-5554", "device", "SM A536E"),
+            AdbDevice("6d3a094", "device", "Redmi K20 Pro"),
+        ]
+
+    def test_auto_skips_emulator_and_picks_physical(self) -> None:
+        service, adb, _ = self._make_service(self._devices())
+
+        service._monitor_tick()
+
+        self.assertEqual(service.device["serial"], "6d3a094")
+        self.assertTrue(service.device["connected"])
+        self.assertIn("6d3a094", adb.pushed)
+        self.assertNotIn("emulator-5554", adb.pushed)
+        self.assertNotIn("emulator-5554", adb.forwarded)
+        payload = service.devices_payload()
+        self.assertFalse(payload["locked"])
+        self.assertEqual(payload["selected_serial"], "")
+        self.assertEqual(payload["active_serial"], "6d3a094")
+        by_serial = {item["serial"]: item for item in payload["items"]}
+        self.assertTrue(by_serial["emulator-5554"]["is_emulator"])
+        self.assertFalse(by_serial["6d3a094"]["is_emulator"])
+        self.assertEqual(by_serial["6d3a094"]["model"], "Redmi K20 Pro")
+
+    def test_only_emulator_does_not_auto_connect_but_is_listed(self) -> None:
+        from backend.mobile_proxy.adb import AdbDevice
+
+        service, adb, _ = self._make_service(
+            [AdbDevice("emulator-5554", "device", "SM A536E")]
+        )
+
+        service._monitor_tick()
+
+        self.assertFalse(service.device["connected"])
+        self.assertEqual(service.device["status"], "disconnected")
+        self.assertEqual(adb.pushed, [])
+        self.assertEqual(adb.forwarded, [])
+        payload = service.devices_payload()
+        self.assertEqual(len(payload["items"]), 1)
+        self.assertTrue(payload["items"][0]["is_emulator"])
+        self.assertIsNone(payload["active_serial"])
+
+    def test_locked_serial_missing_waits_without_fallback(self) -> None:
+        from backend.mobile_proxy.adb import AdbDevice
+
+        service, adb, _ = self._make_service(
+            [AdbDevice("emulator-5554", "device", "SM A536E")]
+        )
+        service.settings["device_serial"] = "6d3a094"
+        service._settings_store.save(service.settings)
+
+        for _ in range(4):
+            service._monitor_tick()
+
+        self.assertFalse(service.device["connected"])
+        self.assertEqual(service.device["status"], "disconnected")
+        self.assertEqual(adb.pushed, [])
+        self.assertEqual(adb.forwarded, [])
+        payload = service.devices_payload()
+        self.assertTrue(payload["locked"])
+        self.assertEqual(payload["selected_serial"], "6d3a094")
+
+    def test_locked_serial_selected_on_startup_and_persisted(self) -> None:
+        service, adb, config = self._make_service(self._devices())
+
+        service.select_device("6d3a094")
+        service._monitor_tick()
+
+        self.assertEqual(service.device["serial"], "6d3a094")
+        self.assertNotIn("emulator-5554", adb.pushed)
+        stored = json.loads(
+            config.settings_path.read_text(encoding="utf-8")
+        )
+        self.assertEqual(stored["device_serial"], "6d3a094")
+
+        from backend.mobile_proxy.demo import DemoBackend
+
+        fresh_adb = self.FakeAdb(self._devices())
+        fresh_service = MobileProxyService(
+            config,
+            demo=True,
+            adb=fresh_adb,
+            checker=DemoBackend(),
+            echo_logs=False,
+            time_scale=0.01,
+        )
+        self.addCleanup(fresh_service.stop)
+        self.assertEqual(fresh_service.device["serial"], None)
+        fresh_service._monitor_tick()
+        self.assertEqual(fresh_service.device["serial"], "6d3a094")
+        self.assertNotIn("emulator-5554", fresh_adb.pushed)
+
+    def test_sticky_device_does_not_switch_on_transient_miss(self) -> None:
+        from backend.mobile_proxy.adb import AdbDevice
+
+        service, adb, _ = self._make_service(self._devices())
+        service._monitor_tick()
+        self.assertEqual(service.device["serial"], "6d3a094")
+        adb.pushed.clear()
+        adb.forwarded.clear()
+
+        adb._devices = [AdbDevice("emulator-5554", "device", "SM A536E")]
+        for _ in range(5):
+            service._monitor_tick()
+
+        self.assertFalse(service.device["connected"])
+        self.assertEqual(service.device["status"], "disconnected")
+        self.assertNotIn("emulator-5554", adb.pushed)
+        self.assertNotIn("emulator-5554", adb.forwarded)
+
+        adb._devices = self._devices()
+        service._monitor_tick()
+        self.assertEqual(service.device["serial"], "6d3a094")
+        self.assertTrue(service.device["connected"])
+        self.assertNotIn("emulator-5554", adb.pushed)
+        self.assertNotIn("emulator-5554", adb.forwarded)
+
+    def test_select_device_cleans_old_forward_and_daemon(self) -> None:
+        service, adb, _ = self._make_service(self._devices())
+        service._monitor_tick()
+        self.assertEqual(service.device["serial"], "6d3a094")
+        adb.pushed.clear()
+        adb.forwarded.clear()
+        adb.removed.clear()
+        adb.shell_calls.clear()
+
+        service.select_device("emulator-5554")
+
+        self.assertIn(("6d3a094", 18080), adb.removed)
+        self.assertTrue(
+            any(
+                serial == "6d3a094" and "pkill" in command
+                for serial, command in adb.shell_calls
+            )
+        )
+        service._monitor_tick()
+        self.assertEqual(service.device["serial"], "emulator-5554")
+        self.assertIn("emulator-5554", adb.pushed)
+        self.assertIn("emulator-5554", adb.forwarded)
+
+    def test_select_device_rejected_while_rotating(self) -> None:
+        from backend.mobile_proxy.service import BusyError
+
+        service, _adb, _ = self._make_service(self._devices())
+        service._rotating = True
+        with self.assertRaises(BusyError):
+            service.select_device("6d3a094")
+        service._rotating = False
+        service._network_checking = True
+        with self.assertRaises(BusyError):
+            service.select_device("6d3a094")
+        service._network_checking = False
+
+        for invalid in ("", "   ", "bad serial", 123, ["6d3a094"]):
+            with self.assertRaises(ValueError):
+                service.select_device(invalid)  # type: ignore[arg-type]
 
 
 class RotationVerificationTests(unittest.TestCase):

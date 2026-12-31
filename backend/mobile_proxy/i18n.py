@@ -47,6 +47,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "device.reconnect_requested": "Reconnecting the device on request.",
         "device.reconnect_retry": "Retrying device connection...",
         "device.detected": "Android device detected: {serial}",
+        "device.selection_locked": "Locked to device {serial}.",
+        "device.selection_cleared": "Device selection reset to automatic.",
         "device.summary": (
             "Device: {model} · Android {android} · {abi} · {root_status}"
         ),
@@ -213,6 +215,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "validation.limit_float": "Daily data limit must be a number in GB.",
         "validation.limit_range": "Daily data limit must be between 0 and 1000 GB.",
         "validation.language_invalid": "Invalid language.",
+        "validation.device_serial_invalid": "Invalid device serial.",
         "api.invalid_json": "Invalid JSON body.",
         "api.not_found": "API endpoint not found.",
         "api.page_not_found": "Page not found.",
@@ -259,6 +262,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "device.reconnect_requested": "Đang kết nối lại thiết bị theo yêu cầu.",
         "device.reconnect_retry": "Đang thử kết nối lại thiết bị...",
         "device.detected": "Phát hiện thiết bị Android: {serial}",
+        "device.selection_locked": "Đã khóa thiết bị {serial}.",
+        "device.selection_cleared": "Đã đặt chọn thiết bị về tự động.",
         "device.summary": (
             "Thiết bị: {model} · Android {android} · {abi} · {root_status}"
         ),
@@ -422,6 +427,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "validation.limit_float": "Giới hạn dung lượng phải là số GB.",
         "validation.limit_range": "Giới hạn dung lượng phải từ 0 đến 1000 GB.",
         "validation.language_invalid": "Ngôn ngữ không hợp lệ.",
+        "validation.device_serial_invalid": "Serial thiết bị không hợp lệ.",
         "api.invalid_json": "JSON không hợp lệ.",
         "api.not_found": "Không tìm thấy API.",
         "api.page_not_found": "Không tìm thấy trang.",
