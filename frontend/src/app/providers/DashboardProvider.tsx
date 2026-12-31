@@ -12,6 +12,7 @@ import { useLocation } from 'react-router-dom';
 import { dashboardApi, ApiError } from '../../api/client';
 import type {
   ActionResponse,
+  AdbDeviceInfo,
   HistoryItem,
   LogItem,
   RotateResponse,
@@ -60,8 +61,14 @@ interface DashboardContextValue {
   clearingLogs: boolean;
   resettingUsage: boolean;
   autoPending: boolean;
+  devices: AdbDeviceInfo[];
+  selectedSerial: string;
+  devicesLocked: boolean;
+  selectingDevice: boolean;
   token: string | null;
   tokenAvailable: boolean;
+  refreshDevices: () => Promise<void>;
+  selectDevice: (serial: string | null) => Promise<void>;
   refreshAll: (options?: { spinner?: boolean }) => Promise<void>;
   startRotation: () => Promise<void>;
   checkConnection: () => Promise<void>;
@@ -108,6 +115,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [clearingLogs, setClearingLogs] = useState(false);
   const [resettingUsage, setResettingUsage] = useState(false);
   const [autoPending, setAutoPending] = useState(false);
+  const [devices, setDevices] = useState<AdbDeviceInfo[]>([]);
+  const [selectedSerial, setSelectedSerial] = useState('');
+  const [devicesLocked, setDevicesLocked] = useState(false);
+  const [selectingDevice, setSelectingDevice] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [tokenAvailable, setTokenAvailable] = useState(false);
 
@@ -263,6 +274,28 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     [showToast, t],
   );
 
+  const loadDevices = useCallback(
+    async ({ silent = false }: { silent?: boolean } = {}) => {
+      try {
+        const payload = await dashboardApi.devices();
+        setDevices(Array.isArray(payload.items) ? payload.items : []);
+        setSelectedSerial(payload.selected_serial || '');
+        setDevicesLocked(Boolean(payload.locked));
+        return true;
+      } catch (error) {
+        if (!silent) {
+          showToast(
+            'error',
+            t('device.selection.failedToast'),
+            errorMessage(error, t('errors.generic'), t),
+          );
+        }
+        return false;
+      }
+    },
+    [showToast, t],
+  );
+
   const watchRotation = useCallback(
     (rotation: RotationInfo) => {
       statusCountRef.current += 1;
@@ -409,6 +442,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         const tasks: Array<Promise<boolean>> = [loadLogs({ silent: true })];
         if (routeRef.current === 'history') tasks.push(loadHistory({ silent: true }));
         if (routeRef.current === 'settings') tasks.push(loadSettings({ silent: true }));
+        if (routeRef.current === 'device') tasks.push(loadDevices({ silent: true }));
         // The boot fetch can fail while the service is still warming up. Retry it
         // on the next refresh so Rotate does not stay disabled until a reload.
         if (!tokenAvailable && !token) tasks.push(refreshToken());
@@ -426,6 +460,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       }
     },
     [
+      loadDevices,
       loadHistory,
       loadLogs,
       loadSettings,
@@ -568,6 +603,34 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       setReconnecting(false);
     }
   }, [loadLogs, loadStatus, showToast, t]);
+
+  const selectDevice = useCallback(
+    async (serial: string | null) => {
+      setSelectingDevice(true);
+      try {
+        const response = await dashboardApi.selectDevice(serial);
+        setDevices(Array.isArray(response.items) ? response.items : []);
+        setSelectedSerial(response.selected_serial || '');
+        setDevicesLocked(Boolean(response.locked));
+        showToast('success', t('device.selection.savedToast'));
+        await loadStatus();
+        void loadLogs({ silent: true });
+      } catch (error) {
+        showToast(
+          'error',
+          t('device.selection.failedToast'),
+          errorMessage(error, t('errors.generic'), t),
+        );
+      } finally {
+        setSelectingDevice(false);
+      }
+    },
+    [loadLogs, loadStatus, showToast, t],
+  );
+
+  const refreshDevices = useCallback(async () => {
+    await loadDevices();
+  }, [loadDevices]);
 
   const setDeviceCharging = useCallback(
     async (enabled: boolean) => {
@@ -798,7 +861,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     if (route === 'history' && !historyLoadedRef.current) void loadHistory();
     if (route === 'logs' && !logsLoadedRef.current) void loadLogs({ reset: true });
     if (route === 'settings') void loadSettings();
-  }, [loadHistory, loadLogs, loadSettings, route]);
+    if (route === 'device') void loadDevices();
+  }, [loadDevices, loadHistory, loadLogs, loadSettings, route]);
 
   useEffect(() => {
     let timer: number | null = null;
@@ -823,6 +887,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       try {
         await loadStatus();
         await loadLogs({ silent: true });
+        if (routeRef.current === 'device') await loadDevices({ silent: true });
       } finally {
         inFlight = false;
         schedule(document.hidden ? POLL_HIDDEN_MS : POLL_VISIBLE_MS);
@@ -847,7 +912,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('online', onOnline);
     };
-  }, [loadLogs, loadStatus]);
+  }, [loadDevices, loadLogs, loadStatus]);
 
   const now = Date.now() / 1000 + clockOffsetRef.current;
 
@@ -873,8 +938,14 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       clearingLogs,
       resettingUsage,
       autoPending,
+      devices,
+      selectedSerial,
+      devicesLocked,
+      selectingDevice,
       token,
       tokenAvailable,
+      refreshDevices,
+      selectDevice,
       refreshAll,
       startRotation,
       checkConnection,
@@ -897,6 +968,12 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       clearingHistory,
       clearingLogs,
       connection,
+      devices,
+      devicesLocked,
+      selectedSerial,
+      selectingDevice,
+      refreshDevices,
+      selectDevice,
       history,
       historyLoaded,
       logs,

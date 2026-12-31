@@ -13,6 +13,15 @@ import { useI18n } from '../app/providers/I18nProvider';
 import { DEVICE_STATUS_KEYS } from '../lib/constants';
 import { formatClock, formatDuration } from '../lib/format';
 import { deviceTone } from '../lib/status';
+import { cn } from '../lib/utils';
+
+function adbStatusTone(status: string) {
+  if (status === 'ready') return 'success' as const;
+  if (status === 'preparing') return 'info' as const;
+  if (status === 'unauthorized') return 'warning' as const;
+  if (status === 'error' || status === 'adb-missing') return 'danger' as const;
+  return 'neutral' as const;
+}
 
 export function DevicePage() {
   const {
@@ -24,6 +33,11 @@ export function DevicePage() {
     reconnectDevice,
     restartProxy,
     setDeviceCharging,
+    devices,
+    selectedSerial,
+    devicesLocked,
+    selectingDevice,
+    selectDevice,
   } = useDashboard();
   const { t } = useI18n();
 
@@ -104,6 +118,117 @@ export function DevicePage() {
           <p className="page-lead-text">{t('device.lead')}</p>
         </div>
       </div>
+
+      <Card
+        render={<section />}
+        className="mb-4 border-(--border-control)"
+        aria-labelledby="device-selection-title"
+      >
+        <CardHeader>
+          <div>
+            <p className="eyebrow">{t('device.selection.eyebrow')}</p>
+            <CardTitle render={<h2 />} id="device-selection-title">
+              {t('device.selection.title')}
+            </CardTitle>
+          </div>
+          <CardAction>
+            <Badge
+              tone={devicesLocked ? 'success' : 'neutral'}
+              label={
+                devicesLocked
+                  ? t('device.selection.locked', { serial: selectedSerial })
+                  : t('device.selection.automaticBadge')
+              }
+            />
+          </CardAction>
+        </CardHeader>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {t('device.selection.description')}
+        </p>
+
+        <div className="mt-3.5 flex flex-col gap-2">
+          {devices.length === 0 ? (
+            <p className="rounded-lg border border-border px-3.5 py-3 text-xs text-muted-foreground">
+              {t('device.selection.empty')}
+            </p>
+          ) : (
+            devices.map((item) => {
+              const selected = selectedSerial === item.serial;
+              const statusKey =
+                DEVICE_STATUS_KEYS[item.status] ?? 'status.device.disconnected';
+              const disabled = rotationRunning || selectingDevice;
+              return (
+                <div
+                  key={item.serial}
+                  className={cn(
+                    'flex flex-wrap items-center gap-3 rounded-[9px] border px-3.5 py-3',
+                    selected
+                      ? 'border-foreground bg-(--surface-raised) shadow-[inset_3px_0_0_var(--accent)]'
+                      : 'border-border bg-card',
+                  )}
+                >
+                  <div
+                    className={cn(
+                      'grid size-8 flex-none place-items-center rounded-lg',
+                      selected
+                        ? 'bg-foreground text-background'
+                        : 'bg-muted text-muted-foreground',
+                    )}
+                    aria-hidden="true"
+                  >
+                    <Icon name="phone" className="size-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                      <span>{item.model || item.serial}</span>
+                      <Badge
+                        tone={adbStatusTone(item.status)}
+                        label={t(statusKey)}
+                      />
+                      <Badge
+                        tone={item.is_emulator ? 'info' : 'neutral'}
+                        label={
+                          item.is_emulator
+                            ? t('device.selection.kindEmulator')
+                            : t('device.selection.kindPhone')
+                        }
+                      />
+                    </div>
+                    <div className="mono mt-0.5 text-[11.5px] text-muted-foreground">
+                      {item.serial}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={selected ? 'default' : 'outline'}
+                    disabled={disabled || selected}
+                    onClick={() => void selectDevice(item.serial)}
+                  >
+                    {selected
+                      ? t('device.selection.inUse')
+                      : t('device.selection.use')}
+                  </Button>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <CardFooter className="mt-3.5 flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+          <span className="flex max-w-2xl items-start gap-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+            <Icon name="alert" className="mt-0.5 size-3.5 shrink-0" />
+            <span>{t('device.selection.hint')}</span>
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={rotationRunning || selectingDevice}
+            onClick={() => void selectDevice(null)}
+          >
+            {t('device.selection.automatic')}
+          </Button>
+        </CardFooter>
+      </Card>
 
       <div className="grid-2">
         <Card render={<article />} aria-labelledby="device-info-title">

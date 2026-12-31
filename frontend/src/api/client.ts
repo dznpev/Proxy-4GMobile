@@ -1,9 +1,11 @@
 import type {
   ActionResponse,
   CheckResponse,
+  DevicesResponse,
   HistoryResponse,
   LogsResponse,
   RotateResponse,
+  SelectDeviceResponse,
   Settings,
   SettingsResponse,
   StatusResponse,
@@ -111,6 +113,13 @@ export const dashboardApi = {
   clearLogs: () => api<ActionResponse>('/api/logs/clear', { method: 'POST', body: {} }),
   resetUsage: () => api<ActionResponse>('/api/usage/reset', { method: 'POST', body: {} }),
   reconnect: () => api<ActionResponse>('/api/device/reconnect', { method: 'POST', body: {} }),
+  devices: () => api<DevicesResponse>('/api/devices', { timeout: 8_000 }),
+  selectDevice: (serial: string | null) =>
+    api<SelectDeviceResponse>('/api/device/select', {
+      method: 'POST',
+      body: { serial },
+      timeout: 15_000,
+    }),
   setDeviceCharging: (enabled: boolean) =>
     api<{ ok: true; battery?: import('./types').BatteryInfo }>('/api/device/battery/charge', {
       method: 'POST',

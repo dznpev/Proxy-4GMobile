@@ -398,6 +398,23 @@ const vi: typeof en = {
   device: {
     title: 'Thiết bị Android',
     lead: 'Kiểm tra kết nối ADB, daemon proxy và xử lý sự cố thiết bị.',
+    selection: {
+      eyebrow: 'Thiết bị ADB',
+      title: 'Chọn thiết bị chạy proxy',
+      description:
+        'Chọn thiết bị sẽ dùng cho proxy. Lựa chọn được lưu lại và tự dùng ở lần chạy sau; app sẽ không tự chuyển sang thiết bị khác khi máy này rớt kết nối tạm thời.',
+      locked: 'Đã khóa: {serial}',
+      automaticBadge: 'Tự động (chưa khóa)',
+      hint: 'Tự động sẽ ưu tiên điện thoại thật và bỏ qua giả lập. Nếu thiết bị đã khóa không cắm, app sẽ chờ máy đó thay vì dùng máy khác.',
+      use: 'Dùng thiết bị này',
+      inUse: 'Đang dùng',
+      automatic: 'Tự động (bỏ khóa)',
+      kindPhone: 'Điện thoại',
+      kindEmulator: 'Giả lập',
+      empty: 'Không phát hiện thiết bị ADB nào.',
+      savedToast: 'Đã lưu lựa chọn thiết bị',
+      failedToast: 'Không đổi được lựa chọn thiết bị',
+    },
     hardwareEyebrow: 'Phần cứng',
     infoTitle: 'Thông tin thiết bị',
     serial: 'Serial',

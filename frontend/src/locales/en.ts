@@ -400,6 +400,23 @@ const en = {
   device: {
     title: 'Android device',
     lead: 'Check the ADB connection, proxy daemon, and troubleshoot the device.',
+    selection: {
+      eyebrow: 'ADB devices',
+      title: 'Select the proxy device',
+      description:
+        'Choose which device the proxy uses. The choice is saved and reused on future launches; the app will not switch to another device when this one briefly drops its connection.',
+      locked: 'Locked: {serial}',
+      automaticBadge: 'Automatic (unlocked)',
+      hint: 'Automatic prefers a physical phone and skips emulators. If the locked device is unplugged, the app waits for it instead of using another device.',
+      use: 'Use this device',
+      inUse: 'In use',
+      automatic: 'Automatic (clear lock)',
+      kindPhone: 'Phone',
+      kindEmulator: 'Emulator',
+      empty: 'No ADB devices detected.',
+      savedToast: 'Device selection saved',
+      failedToast: 'Could not change device selection',
+    },
     hardwareEyebrow: 'Hardware',
     infoTitle: 'Device information',
     serial: 'Serial',
