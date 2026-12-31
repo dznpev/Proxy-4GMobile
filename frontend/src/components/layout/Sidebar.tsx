@@ -183,7 +183,7 @@ export function Sidebar({
             ?
           </button>
         </div>
-        <p className="text-xs leading-normal text-(--text-on-dark-subtle)">
+        <p className="text-[12px] leading-normal text-(--text-on-dark-subtle)">
           {t('sidebar.data_local')}
         </p>
       </SidebarFooter>

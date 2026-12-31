@@ -150,7 +150,7 @@ export function DevicePage() {
             />
           </CardAction>
         </CardHeader>
-        <p className="text-xs leading-relaxed text-muted-foreground">
+        <p className="text-[12px] leading-relaxed text-muted-foreground">
           {t('device.selection.description')}
         </p>
 
@@ -160,7 +160,7 @@ export function DevicePage() {
           aria-labelledby="device-selection-title"
         >
           {devices.length === 0 ? (
-            <p className="rounded-lg bg-(--surface-raised) px-3.5 py-3 text-xs text-muted-foreground">
+            <p className="rounded-lg bg-(--surface-raised) px-3.5 py-3 text-[12px] text-muted-foreground">
               {t('device.selection.empty')}
             </p>
           ) : (
@@ -212,7 +212,7 @@ export function DevicePage() {
                         }
                       />
                     </span>
-                    <span className="mono mt-0.5 block text-[11.5px] text-muted-foreground">
+                    <span className="mono mt-0.5 block text-[12px] text-muted-foreground">
                       {item.serial}
                     </span>
                   </span>
@@ -235,7 +235,7 @@ export function DevicePage() {
         </div>
 
         <CardFooter className="mt-3.5 flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-          <span className="flex max-w-2xl items-start gap-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+          <span className="flex max-w-2xl items-start gap-1.5 text-[12px] leading-relaxed text-muted-foreground">
             <Icon name="alert" className="mt-0.5 size-3.5 shrink-0" />
             <span>{t('device.selection.hint')}</span>
           </span>

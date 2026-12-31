@@ -456,7 +456,7 @@ export function SettingsPage() {
           <div className="flex items-center justify-between border-t border-border pt-4">
             <div>
               <strong className="block text-sm">{t('settings.resetTitle')}</strong>
-              <span className="text-xs text-(--text-secondary)">
+              <span className="text-[12px] text-(--text-secondary)">
                 {t('settings.resetDescription')}
               </span>
             </div>
@@ -517,7 +517,7 @@ export function SettingsPage() {
                 <summary className="cursor-pointer text-sm text-(--text-secondary)">
                   {t('settings.showFullPath')}
                 </summary>
-                <span className="mono block break-all pt-1 text-xs leading-relaxed">
+                <span className="mono block break-all pt-1 text-[12px] leading-relaxed">
                   {dataDir}
                 </span>
               </details>

@@ -31,7 +31,7 @@
 }
 
 .detail-list dd.mono {
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-md);
 }
 
 .detail-list-compact > div {
@@ -172,7 +172,7 @@
 
 .help-text {
   color: var(--text-muted);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-md);
   line-height: 1.5;
 }
 
